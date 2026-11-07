@@ -1,0 +1,44 @@
+{# Clases reutilizables del diseño. Tailwind (CDN) procesa @apply dentro de type="text/tailwindcss". #}
+<style type="text/tailwindcss">
+  @layer components {
+    /* Tarjetas: blancas, borde gris suave, esquinas poco redondeadas, sombra leve */
+    .tarjeta { @apply rounded-md border border-slate-200 bg-white shadow-sm; }
+    .tarjeta-titulo { @apply flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5; }
+    .etiqueta-seccion { @apply text-xs font-semibold uppercase tracking-wider text-slate-500; }
+
+    /* Botones */
+    .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-petroleo focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50; }
+    .btn-primario { @apply bg-petroleo text-white shadow-sm hover:bg-petroleo-oscuro; }
+    .btn-secundario { @apply border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50; }
+    .btn-exito { @apply bg-emerald-600 text-white shadow-sm hover:bg-emerald-700; }
+    .btn-peligro { @apply border border-red-300 bg-white text-red-700 hover:bg-red-50; }
+    .btn-peligro-solido { @apply bg-red-600 text-white shadow-sm hover:bg-red-700; }
+    .btn-sm { @apply px-2.5 py-1.5 text-xs; }
+    .btn-icono { @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-petroleo focus:outline-none focus-visible:ring-2 focus-visible:ring-petroleo; }
+
+    /* Formularios */
+    .etiqueta { @apply mb-1 block text-sm font-medium text-slate-700; }
+    .campo { @apply block w-full rounded-md border-slate-300 text-sm text-slate-800 shadow-sm placeholder:text-slate-400 focus:border-petroleo focus:ring-petroleo disabled:bg-slate-100 disabled:text-slate-500; }
+    .casilla { @apply h-4 w-4 rounded border-slate-300 text-petroleo focus:ring-petroleo; }
+    .campo-archivo { @apply block w-full rounded-md border border-slate-300 text-sm text-slate-600 file:mr-3 file:border-0 file:bg-petroleo-suave file:px-3 file:py-2 file:text-sm file:font-semibold file:text-petroleo hover:file:bg-slate-200; }
+    .ayuda-campo { @apply mt-1 text-xs text-slate-500; }
+    .error-campo { @apply mt-1 flex items-center gap-1 text-xs font-medium text-red-600; }
+
+    /* Tablas: encabezado gris claro en mayúsculas pequeñas, separadores finos */
+    .tabla { @apply min-w-full text-sm; }
+    .tabla thead th { @apply whitespace-nowrap bg-slate-50 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500; }
+    .tabla tbody td { @apply px-4 py-3 align-middle text-slate-700; }
+    .tabla tbody tr { @apply border-t border-slate-100; }
+    .tabla tbody tr:hover { @apply bg-slate-50/60; }
+
+    /* Badges en forma de píldora */
+    .badge { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset; }
+    .badge-verde { @apply bg-emerald-50 text-emerald-700 ring-emerald-600/20; }
+    .badge-ambar { @apply bg-amber-50 text-amber-800 ring-amber-600/25; }
+    .badge-rojo { @apply bg-red-50 text-red-700 ring-red-600/20; }
+    .badge-gris { @apply bg-slate-100 text-slate-600 ring-slate-500/20; }
+    .badge-azul { @apply bg-sky-50 text-sky-700 ring-sky-600/20; }
+  }
+  .material-symbols-outlined { font-size: 20px; line-height: 1; vertical-align: middle; user-select: none; }
+  .icono-relleno { font-variation-settings: 'FILL' 1; }
+</style>

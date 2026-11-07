@@ -1,0 +1,65 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+<h1 class="h3 mb-4">Banco de preguntas</h1>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3"><div class="card text-center h-100"><div class="card-body">
+    <div class="display-6">{{ totales.total }}</div><div class="text-muted">Preguntas</div>
+  </div></div></div>
+  <div class="col-6 col-md-3"><div class="card text-center h-100"><div class="card-body">
+    <div class="display-6">{{ totales.activas }}</div><div class="text-muted">Activas</div>
+  </div></div></div>
+  <div class="col-6 col-md-3"><div class="card text-center h-100"><div class="card-body">
+    <div class="display-6">{{ totales.multiple }}</div><div class="text-muted">Selección múltiple</div>
+  </div></div></div>
+  <div class="col-6 col-md-3"><div class="card text-center h-100"><div class="card-body">
+    <div class="display-6">{{ totales.verdadero_falso }}</div><div class="text-muted">Verdadero o falso</div>
+  </div></div></div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span class="fw-semibold">Preguntas por categoría y tipo</span>
+    <a class="btn btn-sm btn-primary" href="{% url 'cuestionarios:pregunta_crear' %}"><i class="bi bi-plus-lg"></i> Nueva pregunta</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead class="table-light">
+        <tr>
+          <th>Categoría</th>
+          <th class="text-end">Selección múltiple</th>
+          <th class="text-end">Verdadero o falso</th>
+          <th class="text-end">Activas</th>
+          <th class="text-end">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for categoria in categorias %}
+        <tr>
+          <td>
+            <a href="{% url 'cuestionarios:pregunta_lista' %}?categoria={{ categoria.pk }}">{{ categoria.nombre }}</a>
+            {% if not categoria.activa %}<span class="badge text-bg-secondary">Inactiva</span>{% endif %}
+          </td>
+          <td class="text-end">{{ categoria.multiple }}</td>
+          <td class="text-end">{{ categoria.verdadero_falso }}</td>
+          <td class="text-end">{{ categoria.activas }}</td>
+          <td class="text-end fw-semibold">{{ categoria.total }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="text-center text-muted py-4">No hay categorías registradas.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="table-light fw-semibold">
+        <tr>
+          <td>Total</td>
+          <td class="text-end">{{ totales.multiple }}</td>
+          <td class="text-end">{{ totales.verdadero_falso }}</td>
+          <td class="text-end">{{ totales.activas }}</td>
+          <td class="text-end">{{ totales.total }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+{% endblock %}

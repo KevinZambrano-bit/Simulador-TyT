@@ -1,0 +1,20 @@
+{% extends 'cuestionarios/base_auth.html' %}
+{% block titulo %}Recuperar contraseña{% endblock %}
+{% block contenido %}
+<div class="w-full max-w-md tarjeta p-8 shadow-xl">
+  <span class="flex h-12 w-12 items-center justify-center rounded-md bg-petroleo-suave text-petroleo">
+    <span class="material-symbols-outlined" style="font-size:26px" aria-hidden="true">lock_reset</span>
+  </span>
+  <h1 class="mt-5 text-2xl font-bold tracking-tight text-slate-900">¿Olvidaste tu contraseña?</h1>
+  <p class="mt-2 text-sm leading-relaxed text-slate-600">
+    Por seguridad, el restablecimiento lo hace el administrador del simulador. Escriba a la mesa de ayuda
+    desde su correo institucional indicando su código de usuario (por ejemplo, EST-2031).
+  </p>
+  <a href="mailto:{{ sistema.soporte }}?subject=Restablecer%20contrase%C3%B1a%20Saber%20TyT" class="btn btn-primario mt-6 w-full">
+    <span class="material-symbols-outlined" aria-hidden="true">mail</span> {{ sistema.soporte }}
+  </a>
+  <a href="{% url 'cuestionarios:acceso' %}" class="btn btn-secundario mt-2 w-full">
+    <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span> Volver a iniciar sesión
+  </a>
+</div>
+{% endblock %}

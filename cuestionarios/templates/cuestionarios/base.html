@@ -1,0 +1,88 @@
+{% load simulador %}<!doctype html>
+<html lang="es">
+<head>
+  {% include 'cuestionarios/componentes/_cabeza.html' %}
+  <title>{% block titulo %}Inicio{% endblock %} · Saber TyT Uniputumayo</title>
+</head>
+<body class="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased">
+  {% include 'cuestionarios/componentes/_menu.html' %}
+  {# Fondo oscuro detrás del menú en celular #}
+  <div id="menu-fondo" class="fixed inset-0 z-30 hidden bg-slate-900/50 lg:hidden" aria-hidden="true"></div>
+
+  <div class="flex min-h-screen flex-col lg:pl-72">
+    <header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+      <button id="abrir-menu" type="button" class="-ml-1 rounded-md p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="Abrir menú" aria-controls="menu-lateral" aria-expanded="false">
+        <span class="material-symbols-outlined" style="font-size:24px" aria-hidden="true">menu</span>
+      </button>
+
+      {# Miga de pan: grupo > módulo, y lo que agregue cada plantilla en el bloque miga #}
+      <nav class="min-w-0 flex-1" aria-label="Miga de pan">
+        <ol class="flex min-w-0 items-center gap-1.5 text-sm text-slate-500">
+          {% for paso in miga %}
+            {% if not forloop.first %}<li aria-hidden="true" class="{% if forloop.counter == 2 %}hidden sm:block{% endif %}"><span class="material-symbols-outlined text-slate-300" style="font-size:18px">chevron_right</span></li>{% endif %}
+            <li class="truncate {% if forloop.first %}hidden sm:block{% endif %}">
+              {% if paso.url %}<a href="{{ paso.url }}" class="font-medium text-slate-700 hover:text-petroleo">{{ paso.nombre }}</a>{% else %}{{ paso.nombre }}{% endif %}
+            </li>
+          {% endfor %}
+          {% block miga %}{% endblock %}
+        </ol>
+      </nav>
+
+      {% include 'cuestionarios/componentes/_barra_usuario.html' %}
+    </header>
+    <main class="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+      <div class="mx-auto max-w-7xl">
+        {% include 'cuestionarios/componentes/_mensajes.html' %}
+        {% block contenido %}{% endblock %}
+      </div>
+    </main>
+    <footer class="border-t border-slate-200 px-4 py-4 text-xs text-slate-500 sm:px-6 lg:px-8">
+      <div class="mx-auto flex max-w-7xl flex-wrap justify-between gap-2">
+        <span>{{ sistema.nombre }} · {{ sistema.institucion }}</span>
+        <span>Mesa de ayuda: <a class="font-medium text-petroleo hover:underline" href="mailto:{{ sistema.soporte }}">{{ sistema.soporte }}</a></span>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+  // Menú lateral en celular y menú del usuario. Sin librerías.
+  (function () {
+    const menu = document.getElementById('menu-lateral');
+    const fondo = document.getElementById('menu-fondo');
+    const abrir = document.getElementById('abrir-menu');
+    const cerrar = document.getElementById('cerrar-menu');
+    function mostrarMenu(visible) {
+      menu.classList.toggle('-translate-x-full', !visible);
+      fondo.classList.toggle('hidden', !visible);
+      if (abrir) abrir.setAttribute('aria-expanded', visible ? 'true' : 'false');
+    }
+    if (abrir) abrir.addEventListener('click', () => mostrarMenu(true));
+    if (cerrar) cerrar.addEventListener('click', () => mostrarMenu(false));
+    fondo.addEventListener('click', () => mostrarMenu(false));
+
+    const botonUsuario = document.getElementById('boton-usuario');
+    const menuUsuario = document.getElementById('menu-usuario');
+    function mostrarUsuario(visible) {
+      menuUsuario.classList.toggle('hidden', !visible);
+      botonUsuario.setAttribute('aria-expanded', visible ? 'true' : 'false');
+    }
+    botonUsuario.addEventListener('click', (evento) => {
+      evento.stopPropagation();
+      mostrarUsuario(menuUsuario.classList.contains('hidden'));
+    });
+    document.addEventListener('click', (evento) => {
+      if (!menuUsuario.contains(evento.target)) mostrarUsuario(false);
+    });
+    document.addEventListener('keydown', (evento) => {
+      if (evento.key === 'Escape') { mostrarUsuario(false); mostrarMenu(false); }
+    });
+
+    // Cerrar mensajes
+    document.querySelectorAll('[data-cerrar-mensaje]').forEach((boton) => {
+      boton.addEventListener('click', () => boton.closest('[role="alert"], [role="status"]').remove());
+    });
+  })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

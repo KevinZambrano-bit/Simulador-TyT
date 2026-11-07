@@ -1,0 +1,109 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}Roles y permisos{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Roles y permisos" descripcion="Cada rol habilita o restringe funcionalidades una por una. Los cambios aplican de inmediato a todos sus usuarios." %}
+  <a class="btn btn-primario" href="{% url 'cuestionarios:rol_crear' %}"><span class="material-symbols-outlined" aria-hidden="true">add_moderator</span> Nuevo rol</a>
+</div>
+
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Roles" valor=resumen.total icono="admin_panel_settings" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Activos" valor=resumen.activos icono="verified_user" color="verde" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Personalizados" valor=resumen.personalizados icono="tune" color="azul" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Usuarios sin rol" valor=resumen.sin_rol icono="person_alert" color="ambar" %}
+</div>
+
+{# Confirmación de borrar en la misma página (sin alert de JavaScript) #}
+{% if por_eliminar %}
+<div role="alertdialog" aria-labelledby="titulo-eliminar" class="mt-6 flex flex-col gap-4 rounded-md border border-red-300 bg-red-50 p-5 sm:flex-row sm:items-center">
+  <span class="material-symbols-outlined icono-relleno text-red-600" style="font-size:28px" aria-hidden="true">delete_forever</span>
+  <div class="flex-1 text-sm text-red-900">
+    <p id="titulo-eliminar" class="font-semibold">¿Borrar el rol "{{ por_eliminar.name }}"?</p>
+    <p class="mt-0.5">Solo se puede borrar un rol personalizado sin usuarios. Si prefiere conservarlo, desactívelo.</p>
+  </div>
+  <div class="flex gap-2">
+    <a class="btn btn-secundario" href="{% url 'cuestionarios:roles' %}">Cancelar</a>
+    <form method="post" action="{% url 'cuestionarios:rol_eliminar' por_eliminar.pk %}">
+      {% csrf_token %}
+      <button class="btn btn-peligro-solido"><span class="material-symbols-outlined" aria-hidden="true">delete</span> Sí, borrar</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<section class="tarjeta mt-6 overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="tabla">
+      <thead><tr><th>Rol</th><th>Descripción</th><th class="!text-right">Usuarios</th><th class="!text-right">Funcionalidades</th><th>Estado</th><th class="!text-right">Acciones</th></tr></thead>
+      <tbody>
+        {% for grupo in roles %}
+        <tr class="{% if not grupo.rol_sistema.activo %}text-slate-400{% endif %}">
+          <td>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold {% if grupo.rol_sistema.activo %}text-slate-800{% endif %}">{{ grupo.name }}</span>
+              {% if grupo.rol_sistema.es_predeterminado %}<span class="badge badge-azul"><span class="material-symbols-outlined" style="font-size:14px" aria-hidden="true">lock</span>Predeterminado</span>{% endif %}
+            </div>
+          </td>
+          <td class="max-w-sm text-xs">{{ grupo.rol_sistema.descripcion|default:"—" }}</td>
+          <td class="text-right tabular-nums">
+            <a class="font-semibold text-petroleo hover:underline" href="{% url 'cuestionarios:usuario_lista' %}?rol={{ grupo.pk }}" title="{{ grupo.num_activos }} activos">{{ grupo.num_usuarios }}</a>
+          </td>
+          <td class="text-right tabular-nums">{{ grupo.funcionalidades|length }}</td>
+          <td>
+            {% if grupo.rol_sistema.activo %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Activo" %}
+            {% else %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Inactivo" %}{% endif %}
+          </td>
+          <td class="whitespace-nowrap text-right">
+            <a class="btn-icono" href="{% url 'cuestionarios:rol_editar' grupo.pk %}" title="Editar" aria-label="Editar {{ grupo.name }}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></a>
+            {% if not grupo.rol_sistema.es_predeterminado %}
+              <form method="post" action="{% url 'cuestionarios:rol_estado' grupo.pk %}" class="inline">
+                {% csrf_token %}
+                {% if grupo.rol_sistema.activo %}
+                  <button class="btn-icono hover:!text-amber-600" title="Desactivar" aria-label="Desactivar {{ grupo.name }}"><span class="material-symbols-outlined" aria-hidden="true">toggle_on</span></button>
+                {% else %}
+                  <button class="btn-icono hover:!text-emerald-600" title="Activar" aria-label="Activar {{ grupo.name }}"><span class="material-symbols-outlined" aria-hidden="true">toggle_off</span></button>
+                {% endif %}
+              </form>
+              {% if not grupo.num_usuarios %}
+                <a class="btn-icono hover:!text-red-600" href="?eliminar={{ grupo.pk }}" title="Borrar" aria-label="Borrar {{ grupo.name }}"><span class="material-symbols-outlined" aria-hidden="true">delete</span></a>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6">{% include 'cuestionarios/componentes/_vacio.html' with icono="admin_panel_settings" texto="No hay roles. Ejecute python manage.py crear_roles." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{# Matriz de solo lectura: funcionalidad x rol #}
+<section class="tarjeta mt-6 overflow-hidden" aria-labelledby="titulo-matriz">
+  <div class="tarjeta-titulo">
+    <h2 id="titulo-matriz" class="text-sm font-semibold text-slate-900">Matriz de funcionalidades por rol</h2>
+    <span class="text-xs text-slate-500">Un rol inactivo no otorga ninguna · Superusuarios: todas</span>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="tabla">
+      <thead>
+        <tr><th>Funcionalidad</th>{% for grupo in roles %}<th class="!text-center {% if not grupo.rol_sistema.activo %}opacity-50{% endif %}">{{ grupo.name }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for fila in matriz %}
+          {% ifchanged fila.grupo %}<tr class="bg-slate-50/70"><td colspan="{{ roles|length|add:1 }}" class="!py-2 etiqueta-seccion">{{ fila.grupo }}</td></tr>{% endifchanged %}
+          <tr>
+            <td><span class="font-medium text-slate-800">{{ fila.nombre }}</span> <span class="ml-1 font-mono text-[11px] text-slate-400">{{ fila.codename }}</span></td>
+            {% for permitido in fila.por_rol %}
+              <td class="text-center">
+                {% if permitido %}<span class="material-symbols-outlined icono-relleno text-emerald-600" aria-hidden="true">check_circle</span><span class="sr-only">Sí</span>
+                {% else %}<span class="text-slate-300" aria-hidden="true">—</span><span class="sr-only">No</span>{% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

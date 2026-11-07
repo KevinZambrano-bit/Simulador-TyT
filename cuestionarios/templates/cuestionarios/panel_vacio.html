@@ -1,0 +1,22 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+{% include 'cuestionarios/componentes/_bienvenida.html' %}
+
+<section class="tarjeta mx-auto max-w-2xl p-8 text-center">
+  <span class="mx-auto flex h-14 w-14 items-center justify-center rounded-full {% if rol_inactivo %}bg-amber-50 text-amber-700{% else %}bg-slate-100 text-slate-500{% endif %}">
+    <span class="material-symbols-outlined" style="font-size:30px" aria-hidden="true">{% if rol_inactivo %}block{% else %}lock_person{% endif %}</span>
+  </span>
+  {% if rol_inactivo %}
+    <h2 class="mt-4 text-lg font-bold text-slate-900">Su rol "{{ rol_usuario.name }}" está desactivado</h2>
+    <p class="mt-2 text-sm text-slate-600">Mientras el rol esté desactivado no tiene acceso a ninguna funcionalidad del simulador.</p>
+  {% elif not rol_usuario %}
+    <h2 class="mt-4 text-lg font-bold text-slate-900">Su cuenta no tiene un rol asignado</h2>
+    <p class="mt-2 text-sm text-slate-600">Sin rol no tiene acceso a ninguna funcionalidad del simulador.</p>
+  {% else %}
+    <h2 class="mt-4 text-lg font-bold text-slate-900">Su rol todavía no tiene funcionalidades</h2>
+    <p class="mt-2 text-sm text-slate-600">El rol "{{ rol_usuario.name }}" no tiene funcionalidades habilitadas por ahora.</p>
+  {% endif %}
+  <p class="mt-4 text-sm text-slate-500">Si cree que es un error, escriba a <a class="font-semibold text-petroleo hover:underline" href="mailto:{{ sistema.soporte }}">{{ sistema.soporte }}</a>.</p>
+</section>
+{% endblock %}

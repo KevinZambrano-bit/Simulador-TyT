@@ -1,0 +1,68 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}{{ curso.nombre }} · {{ curso.periodo }}{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with texto=curso.nombre|add:" · "|add:curso.periodo.nombre %}{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  <div>
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{{ curso.nombre }}</h1>
+      {% if curso.activo %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Activo" %}{% else %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Inactivo" %}{% endif %}
+    </div>
+    <p class="mt-1 text-sm text-slate-500">Período {{ curso.periodo.nombre }} · {{ curso.periodo.fecha_inicio|date:"d/m/Y" }} a {{ curso.periodo.fecha_fin|date:"d/m/Y" }}</p>
+  </div>
+  <a class="btn btn-secundario" href="{% url 'cuestionarios:curso_editar' curso.pk %}"><span class="material-symbols-outlined" aria-hidden="true">edit</span> Editar curso</a>
+</div>
+
+<div class="grid gap-6 lg:grid-cols-5">
+  <section class="tarjeta overflow-hidden lg:col-span-3" aria-labelledby="titulo-matriculados">
+    <div class="tarjeta-titulo">
+      <h2 id="titulo-matriculados" class="text-sm font-semibold text-slate-900">Estudiantes matriculados</h2>
+      <span class="text-xs text-slate-500">{{ matriculas|length }} estudiante{{ matriculas|length|pluralize }}</span>
+    </div>
+    {% if matriculas %}
+    <div class="overflow-x-auto">
+      <table class="tabla">
+        <thead><tr><th>Estudiante</th><th>Código</th><th>Matrícula</th><th class="!text-right">Acciones</th></tr></thead>
+        <tbody>
+          {% for matricula in matriculas %}
+          <tr>
+            <td class="font-medium text-slate-800">{{ matricula.estudiante.get_full_name|default:matricula.estudiante.username }}</td>
+            <td class="font-mono text-xs">{{ matricula.estudiante.username }}</td>
+            <td class="whitespace-nowrap text-slate-500">{{ matricula.fecha|date:"d/m/Y" }}</td>
+            <td class="text-right">
+              <form method="post" action="{% url 'cuestionarios:matricula_quitar' matricula.pk %}" class="inline">
+                {% csrf_token %}
+                <button class="btn-icono hover:!text-red-600" title="Quitar del curso" aria-label="Quitar a {{ matricula.estudiante.username }}"><span class="material-symbols-outlined" aria-hidden="true">person_remove</span></button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {% include 'cuestionarios/componentes/_vacio.html' with icono="group_add" texto="Todavía no hay estudiantes matriculados." %}
+    {% endif %}
+  </section>
+
+  <section class="tarjeta self-start lg:col-span-2" aria-labelledby="titulo-matricular">
+    <div class="tarjeta-titulo"><h2 id="titulo-matricular" class="text-sm font-semibold text-slate-900">Matricular estudiantes</h2></div>
+    <form method="post" class="p-5" novalidate>
+      {% csrf_token %}
+      {% for error in form.estudiantes.errors %}<p class="error-campo mb-2">{{ error }}</p>{% endfor %}
+      {% if form.estudiantes.field.queryset.exists %}
+        <div class="max-h-80 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
+          {% for opcion in form.estudiantes %}
+            <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-slate-50">{{ opcion.tag }} {{ opcion.choice_label }}</label>
+          {% endfor %}
+        </div>
+        <p class="ayuda-campo">Solo cuentas activas con rol Estudiante. Si ya están en otro curso de este período, se rechazan.</p>
+        <button class="btn btn-primario mt-4"><span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span> Matricular</button>
+      {% else %}
+        <p class="text-sm text-slate-500">No hay más estudiantes activos para matricular.</p>
+      {% endif %}
+    </form>
+  </section>
+</div>
+{% endblock %}

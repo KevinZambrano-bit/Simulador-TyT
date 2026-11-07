@@ -1,0 +1,3 @@
+{% comment %} Badge de estado en forma de píldora (el color nunca va solo: siempre lleva texto).
+   Uso: {% include '.../_badge.html' with color=importacion.estado|color_estado texto=importacion.get_estado_display %} {% endcomment %}
+<span class="badge badge-{{ color|default:'gris' }}"><span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"></span>{{ texto }}</span>

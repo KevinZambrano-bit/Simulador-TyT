@@ -1,0 +1,74 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}{% if cuestionario %}Editar cuestionario{% else %}Nuevo cuestionario{% endif %}{% endblock %}
+{% block miga %}
+  {% if cuestionario %}
+    {% url 'cuestionarios:cuestionario_preguntas' cuestionario.pk as url_cuestionario %}
+    {% include 'cuestionarios/componentes/_miga_paso.html' with texto=cuestionario.nombre url=url_cuestionario %}
+    {% include 'cuestionarios/componentes/_miga_paso.html' with texto="Editar" %}
+  {% else %}
+    {% include 'cuestionarios/componentes/_miga_paso.html' with texto="Nuevo" %}
+  {% endif %}
+{% endblock %}
+{% block contenido %}
+<div class="mb-6">
+  {% if cuestionario %}
+    {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Editar cuestionario" descripcion="El estado se cambia con Activar y Desactivar en la página del cuestionario." %}
+  {% else %}
+    {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Nuevo cuestionario" descripcion="Se crea en BORRADOR. Después agregue sus preguntas y actívelo." %}
+  {% endif %}
+</div>
+
+{% if num_intentos %}
+<div role="status" class="mb-6 flex max-w-4xl items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+  <span class="material-symbols-outlined icono-relleno" aria-hidden="true">warning</span>
+  <p>Este cuestionario ya tiene {{ num_intentos }} intento{{ num_intentos|pluralize }} registrado{{ num_intentos|pluralize }}. Las notas ya calculadas no cambian, pero tenga cuidado al modificar las notas o las fechas.</p>
+</div>
+{% endif %}
+
+<form method="post" class="tarjeta max-w-4xl" novalidate>
+  {% csrf_token %}
+  <div class="space-y-6 p-6">
+    {% include 'cuestionarios/componentes/_errores_form.html' with errores=form.non_field_errors %}
+
+    <fieldset>
+      <legend class="etiqueta-seccion mb-3">Datos generales</legend>
+      <div class="space-y-4">
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.nombre %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.descripcion %}</div>
+      </div>
+    </fieldset>
+
+    <fieldset class="border-t border-slate-100 pt-6">
+      <legend class="etiqueta-seccion mb-1">Disponibilidad</legend>
+      <p class="mb-3 text-xs text-slate-500">Hora de Colombia (America/Bogota, 24 horas). Se puede presentar desde la apertura hasta antes del cierre.</p>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.fecha_apertura %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.fecha_cierre %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.tiempo_limite_minutos %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.intentos_permitidos %}</div>
+      </div>
+    </fieldset>
+
+    <fieldset class="border-t border-slate-100 pt-6">
+      <legend class="etiqueta-seccion mb-3">Calificación</legend>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.calificacion_maxima %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.calificacion_aprobacion %}</div>
+      </div>
+    </fieldset>
+
+    <fieldset class="border-t border-slate-100 pt-6">
+      <legend class="etiqueta-seccion mb-3">Opciones de presentación</legend>
+      <div class="space-y-2">
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.mezclar_preguntas %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.mezclar_respuestas %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.permitir_revision %}</div>
+      </div>
+    </fieldset>
+  </div>
+  <div class="flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
+    <button type="submit" class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar</button>
+    <a class="btn btn-secundario" href="{% if cuestionario %}{% url 'cuestionarios:cuestionario_preguntas' cuestionario.pk %}{% else %}{% url 'cuestionarios:cuestionario_lista' %}{% endif %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}Períodos y cursos{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Períodos y cursos" descripcion="Períodos académicos, sus cursos y la matrícula de estudiantes. Son los filtros de los reportes: cada intento se ubica en el período que contiene su fecha." %}
+  <a class="btn btn-primario" href="{% url 'cuestionarios:periodo_crear' %}"><span class="material-symbols-outlined" aria-hidden="true">add</span> Nuevo período</a>
+</div>
+
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Períodos" valor=resumen.periodos icono="calendar_month" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Activos" valor=resumen.activos icono="event_available" color="verde" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Cursos" valor=resumen.cursos icono="groups" color="azul" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Matrículas" valor=resumen.matriculas icono="how_to_reg" color="ambar" %}
+</div>
+
+<div class="mt-6 space-y-4">
+  {% for periodo in periodos %}
+  <section class="tarjeta overflow-hidden {% if not periodo.activo %}opacity-75{% endif %}" aria-labelledby="periodo-{{ periodo.pk }}">
+    <div class="tarjeta-titulo flex-wrap">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 id="periodo-{{ periodo.pk }}" class="text-base font-bold text-slate-900">{{ periodo.nombre }}</h2>
+        <span class="text-xs text-slate-500">{{ periodo.fecha_inicio|date:"d/m/Y" }} a {{ periodo.fecha_fin|date:"d/m/Y" }}</span>
+        {% if periodo.activo %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Activo" %}{% else %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Inactivo" %}{% endif %}
+        {% if periodo.es_demo %}{% include 'cuestionarios/componentes/_badge.html' with color="azul" texto="Datos demo" %}{% endif %}
+      </div>
+      <div class="flex gap-2">
+        <a class="btn btn-secundario btn-sm" href="{% url 'cuestionarios:curso_crear' %}?periodo={{ periodo.pk }}"><span class="material-symbols-outlined" style="font-size:18px" aria-hidden="true">add</span> Curso</a>
+        <a class="btn-icono" href="{% url 'cuestionarios:periodo_editar' periodo.pk %}" title="Editar período" aria-label="Editar {{ periodo.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></a>
+      </div>
+    </div>
+    {% if periodo.cursos.all %}
+      <ul class="divide-y divide-slate-100">
+        {% for curso in periodo.cursos.all %}
+          <li class="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+            <a class="font-medium text-slate-800 hover:text-petroleo" href="{% url 'cuestionarios:curso_detalle' curso.pk %}">{{ curso.nombre }}</a>
+            <span class="flex items-center gap-3 text-slate-500">
+              {% if not curso.activo %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Inactivo" %}{% endif %}
+              <span class="tabular-nums">{{ curso.num_matriculas }} estudiante{{ curso.num_matriculas|pluralize }}</span>
+              <a class="btn-icono" href="{% url 'cuestionarios:curso_detalle' curso.pk %}" title="Matrícula" aria-label="Matrícula de {{ curso.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">how_to_reg</span></a>
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="px-5 py-4 text-sm text-slate-500">Este período todavía no tiene cursos.</p>
+    {% endif %}
+  </section>
+  {% empty %}
+    <section class="tarjeta">{% include 'cuestionarios/componentes/_vacio.html' with icono="calendar_month" texto="Todavía no hay períodos académicos." %}</section>
+  {% endfor %}
+</div>
+{% endblock %}

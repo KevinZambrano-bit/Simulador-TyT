@@ -1,0 +1,196 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}{{ cuestionario.nombre }}{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with texto=cuestionario.nombre %}{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  <div class="min-w-0">
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{{ cuestionario.nombre }}</h1>
+      {% include 'cuestionarios/componentes/_badge.html' with color=cuestionario.estado|color_estado texto=cuestionario.get_estado_display %}
+    </div>
+    <p class="mt-1 text-sm text-slate-500">
+      {{ cuestionario.fecha_apertura|date:"d/m/Y H:i" }} a {{ cuestionario.fecha_cierre|date:"d/m/Y H:i" }} ·
+      {{ cuestionario.tiempo_limite_minutos }} min · {{ cuestionario.intentos_permitidos }} intento{{ cuestionario.intentos_permitidos|pluralize }} ·
+      aprueba con {{ cuestionario.calificacion_aprobacion }} de {{ cuestionario.calificacion_maxima }}
+    </p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a class="btn btn-secundario" href="{% url 'cuestionarios:cuestionario_editar' cuestionario.pk %}"><span class="material-symbols-outlined" aria-hidden="true">edit</span> Editar datos</a>
+    {% if cuestionario.estado == 'BORRADOR' or cuestionario.estado == 'CERRADO' %}
+      <form method="post" action="{% url 'cuestionarios:cuestionario_activar' cuestionario.pk %}">
+        {% csrf_token %}
+        <button class="btn btn-exito" title="{% if abre_en_futuro %}La apertura es futura: quedará PROGRAMADO{% else %}Quedará DISPONIBLE{% endif %}">
+          <span class="material-symbols-outlined" aria-hidden="true">{% if abre_en_futuro %}schedule{% else %}play_circle{% endif %}</span>
+          {% if abre_en_futuro %}Programar{% else %}Activar{% endif %}
+        </button>
+      </form>
+    {% endif %}
+    {% if cuestionario.estado != 'CERRADO' %}
+      <form method="post" action="{% url 'cuestionarios:cuestionario_desactivar' cuestionario.pk %}">
+        {% csrf_token %}<input type="hidden" name="estado" value="CERRADO">
+        <button class="btn btn-peligro"><span class="material-symbols-outlined" aria-hidden="true">lock</span> Cerrar</button>
+      </form>
+    {% endif %}
+    {% if cuestionario.estado != 'BORRADOR' %}
+      <form method="post" action="{% url 'cuestionarios:cuestionario_desactivar' cuestionario.pk %}">
+        {% csrf_token %}<input type="hidden" name="estado" value="BORRADOR">
+        <button class="btn btn-secundario"><span class="material-symbols-outlined" aria-hidden="true">edit_document</span> Volver a borrador</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+{# Disponibilidad: lo mismo que se revisa en el servidor antes de crear un intento #}
+<div role="status" class="mb-6 flex items-start gap-3 rounded-md border px-4 py-3 text-sm {% if disponible %}border-emerald-200 bg-emerald-50 text-emerald-900{% else %}border-slate-200 bg-white text-slate-700{% endif %}">
+  <span class="material-symbols-outlined icono-relleno {% if disponible %}text-emerald-600{% else %}text-slate-400{% endif %}" aria-hidden="true">{% if disponible %}check_circle{% else %}block{% endif %}</span>
+  <p>
+    {% if disponible %}<strong>Se puede presentar ahora.</strong> Está DISPONIBLE y dentro de sus fechas.
+    {% else %}<strong>No se puede presentar ahora:</strong> {{ disponible.motivo }}
+    {% if cuestionario.estado == 'BORRADOR' or cuestionario.estado == 'CERRADO' %}Para habilitarlo use «{% if abre_en_futuro %}Programar{% else %}Activar{% endif %}» (exige al menos una pregunta y fechas válidas).{% endif %}{% endif %}
+  </p>
+</div>
+
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Preguntas" valor=cuestionario.num_preguntas icono="quiz" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Puntaje total" valor=cuestionario.puntaje_total icono="functions" color="azul" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Intentos registrados" valor=cuestionario.num_intentos icono="history_edu" color="ambar" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Duración" valor=cuestionario.tiempo_limite_minutos icono="timer" detalle="minutos por intento" color="gris" %}
+</div>
+
+{% if bloqueo %}
+<div role="status" class="mt-6 flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+  <span class="material-symbols-outlined icono-relleno" aria-hidden="true">lock</span>
+  <p>{{ bloqueo }}</p>
+</div>
+{% endif %}
+{% if inactivas %}
+<div role="status" class="mt-4 flex items-start gap-3 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+  <span class="material-symbols-outlined icono-relleno" aria-hidden="true">info</span>
+  <p>{{ inactivas }} pregunta{{ inactivas|pluralize }} del cuestionario está{{ inactivas|pluralize:"n" }} desactivada{{ inactivas|pluralize }} en el banco.</p>
+</div>
+{% endif %}
+
+{# Preguntas del cuestionario #}
+<section class="tarjeta mt-6 overflow-hidden" aria-labelledby="titulo-items">
+  <div class="tarjeta-titulo">
+    <h2 id="titulo-items" class="text-sm font-semibold text-slate-900">Preguntas del cuestionario</h2>
+    <span class="text-xs text-slate-500">Puntaje vacío = el de la pregunta en el banco</span>
+  </div>
+  {% if items %}
+  <div class="overflow-x-auto">
+    <table class="tabla">
+      <thead><tr><th class="w-16">Orden</th><th>Pregunta</th><th>Categoría</th><th class="w-44">Puntaje</th><th class="!text-right">Acciones</th></tr></thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td><span class="inline-flex h-7 min-w-[1.75rem] items-center justify-center rounded-full bg-petroleo px-2 text-xs font-bold text-white">{{ item.orden }}</span></td>
+          <td class="max-w-md">
+            <a class="font-medium text-slate-800 hover:text-petroleo" href="{% url 'cuestionarios:pregunta_detalle' item.pregunta.pk %}">#{{ item.pregunta.pk }} {{ item.pregunta.enunciado|truncatechars:90 }}</a>
+            <p class="mt-0.5 text-xs text-slate-500">{{ item.pregunta.get_tipo_display }}{% if not item.pregunta.activa %} · <span class="font-semibold text-amber-700">inactiva en el banco</span>{% endif %}</p>
+          </td>
+          <td class="whitespace-nowrap text-slate-600">{{ item.pregunta.categoria }}</td>
+          <td>
+            {% if bloqueo %}
+              <span class="font-semibold tabular-nums">{{ item.puntaje }}</span>
+            {% else %}
+              <form method="post" action="{% url 'cuestionarios:cuestionario_puntaje' cuestionario.pk item.pregunta.pk %}" class="flex items-center gap-1">
+                {% csrf_token %}
+                <input type="number" name="puntaje" step="0.01" min="0.01" value="{{ item.puntaje_personalizado|default_if_none:''|stringformat:'s' }}"
+                       placeholder="{{ item.pregunta.puntaje|stringformat:'s' }}" class="campo w-24 py-1 text-right" aria-label="Puntaje personalizado de la pregunta {{ item.orden }}">
+                <button class="btn-icono" title="Guardar puntaje" aria-label="Guardar puntaje"><span class="material-symbols-outlined" aria-hidden="true">save</span></button>
+              </form>
+            {% endif %}
+          </td>
+          <td class="whitespace-nowrap text-right">
+            <form method="post" action="{% url 'cuestionarios:cuestionario_mover' cuestionario.pk item.pregunta.pk %}" class="inline">
+              {% csrf_token %}<input type="hidden" name="direccion" value="subir">
+              <button class="btn-icono" title="Subir" aria-label="Subir la pregunta {{ item.orden }}" {% if forloop.first %}disabled{% endif %}><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span></button>
+            </form>
+            <form method="post" action="{% url 'cuestionarios:cuestionario_mover' cuestionario.pk item.pregunta.pk %}" class="inline">
+              {% csrf_token %}<input type="hidden" name="direccion" value="bajar">
+              <button class="btn-icono" title="Bajar" aria-label="Bajar la pregunta {{ item.orden }}" {% if forloop.last %}disabled{% endif %}><span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span></button>
+            </form>
+            {% if not bloqueo %}
+            <form method="post" action="{% url 'cuestionarios:cuestionario_quitar' cuestionario.pk item.pregunta.pk %}" class="inline">
+              {% csrf_token %}
+              <button class="btn-icono hover:!text-red-600" title="Quitar del cuestionario" aria-label="Quitar la pregunta {{ item.orden }}"><span class="material-symbols-outlined" aria-hidden="true">remove_circle</span></button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="border-t border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900">
+        <tr><td class="px-4 py-3" colspan="3">Puntaje total</td><td class="px-4 py-3 tabular-nums" colspan="2">{{ cuestionario.puntaje_total }}</td></tr>
+      </tfoot>
+    </table>
+  </div>
+  {% else %}
+    {% include 'cuestionarios/componentes/_vacio.html' with icono="playlist_add" texto="Todavía no tiene preguntas. Búsquelas abajo en el banco y agréguelas." %}
+  {% endif %}
+</section>
+
+{# Buscador del banco: solo preguntas ACTIVAS que aún no están en el cuestionario #}
+<section class="tarjeta mt-6 overflow-hidden" aria-labelledby="titulo-banco" id="banco">
+  <div class="tarjeta-titulo">
+    <h2 id="titulo-banco" class="text-sm font-semibold text-slate-900">Agregar preguntas del banco</h2>
+    <span class="text-xs text-slate-500">Solo preguntas activas</span>
+  </div>
+  <form method="get" action="#banco" class="grid gap-3 border-b border-slate-200 p-4 md:grid-cols-12 md:items-end">
+    <div class="md:col-span-5">
+      <label class="etiqueta" for="q">Texto</label>
+      <input type="search" id="q" name="q" value="{{ filtros.q }}" placeholder="Buscar en enunciado o texto base..." class="campo">
+    </div>
+    <div class="md:col-span-3">
+      <label class="etiqueta" for="categoria">Categoría</label>
+      <select id="categoria" name="categoria" class="campo">
+        <option value="">Todas</option>
+        {% for categoria in categorias %}<option value="{{ categoria.pk }}" {% if filtros.categoria == categoria.pk|stringformat:"s" %}selected{% endif %}>{{ categoria.nombre }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="md:col-span-2">
+      <label class="etiqueta" for="tipo">Tipo</label>
+      <select id="tipo" name="tipo" class="campo">
+        <option value="">Todos</option>
+        {% for valor, nombre in tipos %}<option value="{{ valor }}" {% if filtros.tipo == valor %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="flex gap-2 md:col-span-2">
+      <button class="btn btn-primario flex-1"><span class="material-symbols-outlined" aria-hidden="true">search</span> Buscar</button>
+      <a class="btn btn-secundario" href="{% url 'cuestionarios:cuestionario_preguntas' cuestionario.pk %}#banco" aria-label="Quitar filtros"><span class="material-symbols-outlined" aria-hidden="true">close</span></a>
+    </div>
+  </form>
+
+  <form method="post" action="{% url 'cuestionarios:cuestionario_agregar' cuestionario.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="volver" value="{{ request.GET.urlencode }}">
+    <div class="overflow-x-auto">
+      <table class="tabla">
+        <thead><tr><th class="w-12"><span class="sr-only">Agregar</span></th><th>Pregunta</th><th>Categoría</th><th>Tipo</th><th class="!text-right">Puntaje</th></tr></thead>
+        <tbody>
+          {% for pregunta in resultados %}
+          <tr>
+            <td><input type="checkbox" name="preguntas" value="{{ pregunta.pk }}" class="casilla" id="agregar-{{ pregunta.pk }}"></td>
+            <td class="max-w-md"><label for="agregar-{{ pregunta.pk }}" class="cursor-pointer font-medium text-slate-800">#{{ pregunta.pk }} {{ pregunta.enunciado|truncatechars:90 }}</label></td>
+            <td class="whitespace-nowrap text-slate-600">{{ pregunta.categoria }}</td>
+            <td>{% if pregunta.tipo == 'MULTIPLE' %}{% include 'cuestionarios/componentes/_badge.html' with color="azul" texto=pregunta.get_tipo_display %}{% else %}{% include 'cuestionarios/componentes/_badge.html' with color="ambar" texto=pregunta.get_tipo_display %}{% endif %}</td>
+            <td class="text-right tabular-nums">{{ pregunta.puntaje }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5">{% include 'cuestionarios/componentes/_vacio.html' with icono="search_off" texto="No hay preguntas activas que coincidan (o ya están todas en el cuestionario)." %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 text-sm">
+      <button class="btn btn-primario" {% if not resultados %}disabled{% endif %}><span class="material-symbols-outlined" aria-hidden="true">playlist_add</span> Agregar las marcadas</button>
+      <div class="flex items-center gap-2 text-slate-500">
+        {% if resultados.has_previous %}<a class="btn btn-secundario btn-sm" href="{% querystring page=resultados.previous_page_number %}#banco">Anterior</a>{% endif %}
+        <span>Página {{ resultados.number }} de {{ resultados.paginator.num_pages }} · {{ resultados.paginator.count }} pregunta{{ resultados.paginator.count|pluralize }}</span>
+        {% if resultados.has_next %}<a class="btn btn-secundario btn-sm" href="{% querystring page=resultados.next_page_number %}#banco">Siguiente</a>{% endif %}
+      </div>
+    </div>
+  </form>
+</section>
+{% endblock %}

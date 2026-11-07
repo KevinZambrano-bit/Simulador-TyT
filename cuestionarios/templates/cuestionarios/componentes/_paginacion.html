@@ -1,0 +1,16 @@
+{# Paginación al pie de la tabla. {% querystring %} conserva los filtros al cambiar de página #}
+{% if is_paginated %}
+<nav class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 text-sm" aria-label="Paginación">
+  <p class="text-slate-500">Página <span class="font-semibold text-slate-700">{{ page_obj.number }}</span> de {{ paginator.num_pages }} · {{ paginator.count }} registro{{ paginator.count|pluralize }}</p>
+  <div class="flex gap-1">
+    {% if page_obj.has_previous %}
+      <a class="btn btn-secundario btn-sm" href="{% querystring page=1 %}" aria-label="Primera página"><span class="material-symbols-outlined" style="font-size:18px" aria-hidden="true">first_page</span></a>
+      <a class="btn btn-secundario btn-sm" href="{% querystring page=page_obj.previous_page_number %}"><span class="material-symbols-outlined" style="font-size:18px" aria-hidden="true">chevron_left</span> Anterior</a>
+    {% endif %}
+    {% if page_obj.has_next %}
+      <a class="btn btn-secundario btn-sm" href="{% querystring page=page_obj.next_page_number %}">Siguiente <span class="material-symbols-outlined" style="font-size:18px" aria-hidden="true">chevron_right</span></a>
+      <a class="btn btn-secundario btn-sm" href="{% querystring page=paginator.num_pages %}" aria-label="Última página"><span class="material-symbols-outlined" style="font-size:18px" aria-hidden="true">last_page</span></a>
+    {% endif %}
+  </div>
+</nav>
+{% endif %}

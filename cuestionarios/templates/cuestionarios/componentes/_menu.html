@@ -1,0 +1,54 @@
+{% load simulador %}
+{# Menú lateral: solo los módulos del rol (permisos.MODULOS vía context_processors.simulador) #}
+<aside id="menu-lateral"
+       class="fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col bg-petroleo text-white shadow-xl transition-transform duration-200 lg:translate-x-0 lg:shadow-none"
+       aria-label="Menú principal">
+  <div class="flex items-center gap-3 border-b border-white/10 px-5 py-5">
+    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/15 ring-1 ring-white/20">
+      <span class="material-symbols-outlined icono-relleno" style="font-size:24px" aria-hidden="true">school</span>
+    </span>
+    <a href="{% url 'cuestionarios:inicio' %}" class="min-w-0 flex-1">
+      <span class="block text-base font-bold leading-tight">Saber TyT</span>
+      <span class="block text-xs text-white/65">Uniputumayo</span>
+    </a>
+    <button id="cerrar-menu" type="button" class="rounded-md p-1 text-white/70 hover:bg-white/10 hover:text-white lg:hidden" aria-label="Cerrar menú">
+      <span class="material-symbols-outlined" aria-hidden="true">close</span>
+    </button>
+  </div>
+
+  <nav class="flex-1 overflow-y-auto px-3 py-3">
+    {% for grupo in menu %}
+      <p class="px-3 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-wider text-white/50">{{ grupo.nombre }}</p>
+      <ul class="space-y-0.5">
+        {% for item in grupo.items %}
+          <li>
+            {% if item.proximamente %}
+              <span class="flex cursor-not-allowed items-center gap-3 rounded-md px-3 py-2 text-sm text-white/45" aria-disabled="true" title="{{ item.codigo }} · disponible en una próxima fase">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ item.icono }}</span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate">{{ item.nombre }}</span>
+                  <span class="block text-[10px] font-semibold uppercase tracking-wide text-white/50">Próximamente</span>
+                </span>
+              </span>
+            {% else %}
+              <a href="{{ item.url }}" title="{{ item.codigo }}"
+                 class="flex items-center gap-3 rounded-md px-3 py-2 text-sm transition {% if item.activo %}bg-white/15 font-semibold text-white shadow-inner{% else %}text-white/80 hover:bg-petroleo-oscuro hover:text-white{% endif %}"
+                 {% if item.activo %}aria-current="page"{% endif %}>
+                <span class="material-symbols-outlined {% if item.activo %}icono-relleno{% endif %}" aria-hidden="true">{{ item.icono }}</span>
+                <span class="truncate">{{ item.nombre }}</span>
+              </a>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
+  </nav>
+
+  <div class="flex items-center gap-3 border-t border-white/10 bg-petroleo-oscuro/60 px-5 py-4">
+    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-bold">{{ user|iniciales }}</span>
+    <div class="min-w-0">
+      <p class="truncate text-sm font-semibold">{{ user.get_full_name|default:user.username }}</p>
+      <p class="truncate text-xs text-white/65">{{ rol|default:"Sin rol" }}</p>
+    </div>
+  </div>
+</aside>

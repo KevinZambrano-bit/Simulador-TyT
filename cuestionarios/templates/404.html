@@ -1,0 +1,6 @@
+{% extends plantilla_base %}
+{# Django la usa cuando DEBUG = False y la página no existe #}
+{% block titulo %}Página no encontrada{% endblock %}
+{% block contenido %}
+  {% include 'cuestionarios/componentes/_pagina_error.html' with codigo=404 icono="travel_explore" titulo="No encontramos esta página" texto="La dirección no existe o el registro ya no está disponible. Revise el enlace o vuelva al inicio." %}
+{% endblock %}

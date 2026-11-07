@@ -1,0 +1,33 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}Configuración general{% endblock %}
+{% block contenido %}
+<div class="mb-6">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Configuración general" descripcion="Datos del sistema. Son de solo lectura: se definen en el archivo .env del servidor." %}
+</div>
+
+<div role="status" class="mb-6 flex items-start gap-3 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+  <span class="material-symbols-outlined icono-relleno mt-px" aria-hidden="true">info</span>
+  <p>Las fechas de apertura y cierre, el tiempo límite, los intentos permitidos y las notas máxima y de aprobación
+    <strong>se configuran en cada cuestionario</strong> (M10 Cuestionarios, próximamente), no aquí.</p>
+</div>
+
+<div class="grid gap-6 lg:grid-cols-3">
+  {% for seccion in secciones %}
+  <section class="tarjeta" aria-labelledby="seccion-{{ forloop.counter }}">
+    <div class="tarjeta-titulo">
+      <h2 id="seccion-{{ forloop.counter }}" class="flex items-center gap-2 text-sm font-semibold text-slate-900">
+        <span class="material-symbols-outlined text-petroleo" aria-hidden="true">{{ seccion.icono }}</span>{{ seccion.titulo }}
+      </h2>
+    </div>
+    <dl class="divide-y divide-slate-100">
+      {% for etiqueta, valor in seccion.datos %}
+        <div class="px-5 py-3">
+          <dt class="text-xs font-semibold uppercase tracking-wider text-slate-500">{{ etiqueta }}</dt>
+          <dd class="mt-1 text-sm font-medium text-slate-900">{{ valor }}</dd>
+        </div>
+      {% endfor %}
+    </dl>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

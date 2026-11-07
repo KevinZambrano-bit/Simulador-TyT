@@ -1,0 +1,76 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}{% if grupo %}Editar rol {{ grupo.name }}{% else %}Nuevo rol{% endif %}{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with texto=grupo.name|default:"Nuevo" %}{% endblock %}
+{% block contenido %}
+<div class="mb-6">
+  {% if grupo %}
+    {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Editar rol" descripcion="Marque las funcionalidades que tendrá el rol. Al guardar, aplica de inmediato a sus usuarios." %}
+  {% else %}
+    {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Nuevo rol" descripcion="Cree un rol personalizado y elija, una por una, sus funcionalidades." %}
+  {% endif %}
+</div>
+
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% include 'cuestionarios/componentes/_errores_form.html' with errores=form.non_field_errors %}
+
+  <div class="grid gap-6 lg:grid-cols-3">
+    <section class="tarjeta self-start">
+      <div class="tarjeta-titulo">
+        <h2 class="text-sm font-semibold text-slate-900">Datos del rol</h2>
+        {% if form.predeterminado %}<span class="badge badge-azul">Predeterminado</span>{% endif %}
+      </div>
+      <div class="space-y-4 p-5">
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.nombre %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.descripcion %}</div>
+        <div>
+          {% include 'cuestionarios/componentes/_campo.html' with campo=form.activo %}
+          <p class="ayuda-campo">Un rol inactivo no otorga ninguna funcionalidad a sus usuarios.</p>
+        </div>
+        {% if grupo %}
+          <p class="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            <span class="font-semibold text-slate-800">{{ num_usuarios }}</span> usuario{{ num_usuarios|pluralize }} con este rol.
+          </p>
+        {% endif %}
+      </div>
+    </section>
+
+    {# Matriz de casillas: una por funcionalidad #}
+    <section class="tarjeta overflow-hidden lg:col-span-2" aria-labelledby="titulo-funcionalidades">
+      <div class="tarjeta-titulo">
+        <h2 id="titulo-funcionalidades" class="text-sm font-semibold text-slate-900">Funcionalidades</h2>
+        <span class="text-xs text-slate-500"><span class="material-symbols-outlined align-text-bottom" style="font-size:14px" aria-hidden="true">lock</span> bloqueada = no se puede cambiar</span>
+      </div>
+      {% for error in form.funcionalidades.errors %}<p class="error-campo px-5 pt-3">{{ error }}</p>{% endfor %}
+      {% for grupo_matriz in form.filas %}
+        <fieldset class="border-t border-slate-100 first-of-type:border-t-0">
+          <legend class="etiqueta-seccion w-full bg-slate-50 px-5 py-2">{{ grupo_matriz.nombre }}</legend>
+          <ul class="divide-y divide-slate-100">
+            {% for item in grupo_matriz.items %}
+              <li>
+                <label class="flex items-start gap-3 px-5 py-3 {% if item.bloqueada %}cursor-not-allowed bg-slate-50/50{% else %}cursor-pointer hover:bg-slate-50{% endif %}">
+                  <input type="checkbox" name="funcionalidades" value="{{ item.codename }}" class="casilla mt-0.5"
+                         {% if item.marcada %}checked{% endif %} {% if item.bloqueada %}disabled{% endif %}>
+                  <span class="min-w-0 flex-1">
+                    <span class="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-800">
+                      {{ item.nombre }}
+                      {% if item.bloqueada %}<span class="material-symbols-outlined text-slate-400" style="font-size:16px" title="No se puede cambiar" aria-label="Bloqueada">lock</span>{% endif %}
+                    </span>
+                    <span class="block text-xs text-slate-500">{{ item.descripcion }}</span>
+                  </span>
+                  <span class="hidden font-mono text-[11px] text-slate-400 sm:block">{{ item.codename }}</span>
+                </label>
+              </li>
+            {% endfor %}
+          </ul>
+        </fieldset>
+      {% endfor %}
+    </section>
+  </div>
+
+  <div class="mt-6 flex gap-2">
+    <button type="submit" class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar rol</button>
+    <a class="btn btn-secundario" href="{% url 'cuestionarios:roles' %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

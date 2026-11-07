@@ -1,0 +1,10 @@
+{# Banner azul de bienvenida del panel de inicio #}
+<section class="relative mb-6 overflow-hidden rounded-lg bg-gradient-to-r from-petroleo to-petroleo-claro px-6 py-7 text-white shadow-sm sm:px-8">
+  <div class="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10" aria-hidden="true"></div>
+  <div class="relative">
+    <p class="text-xs font-semibold uppercase tracking-[0.2em] text-white/70">{{ rol|default:'Sin rol' }}</p>
+    <h1 class="mt-1 text-2xl font-bold sm:text-3xl">Bienvenido(a), {{ user.first_name|default:user.username }}</h1>
+    {% now "l, j \d\e F \d\e Y" as hoy %}
+    <p class="mt-1 text-sm text-white/80 first-letter:uppercase">{{ hoy|lower }}</p>
+  </div>
+</section>

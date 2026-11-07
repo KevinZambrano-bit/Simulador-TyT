@@ -1,0 +1,75 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}Cuestionarios{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Cuestionarios" descripcion="Fechas, duración, intentos, notas y preguntas de cada evaluación. Solo los DISPONIBLES dentro de sus fechas se pueden presentar." %}
+  <a class="btn btn-primario" href="{% url 'cuestionarios:cuestionario_crear' %}"><span class="material-symbols-outlined" aria-hidden="true">add</span> Nuevo cuestionario</a>
+</div>
+
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+  {% for fila in por_estado %}
+    {% if fila.estado == 'BORRADOR' %}{% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Borrador" valor=fila.cantidad icono="edit_document" color="gris" %}
+    {% elif fila.estado == 'PROGRAMADO' %}{% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Programados" valor=fila.cantidad icono="schedule" color="ambar" %}
+    {% elif fila.estado == 'DISPONIBLE' %}{% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Disponibles" valor=fila.cantidad icono="play_circle" color="verde" %}
+    {% else %}{% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Cerrados" valor=fila.cantidad icono="lock" color="rojo" %}{% endif %}
+  {% endfor %}
+</div>
+
+<section class="tarjeta mt-6 overflow-hidden">
+  <form method="get" class="flex flex-col gap-3 border-b border-slate-200 p-4 md:flex-row md:items-end">
+    <div class="flex-1">
+      <label class="etiqueta" for="q">Buscar por nombre</label>
+      <div class="relative">
+        <span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true">search</span>
+        <input type="search" id="q" name="q" value="{{ filtros.q }}" placeholder="Nombre del cuestionario..." class="campo pl-10">
+      </div>
+    </div>
+    <div class="md:w-48">
+      <label class="etiqueta" for="estado">Estado</label>
+      <select id="estado" name="estado" class="campo">
+        <option value="">Todos</option>
+        {% for valor, nombre in estados %}<option value="{{ valor }}" {% if filtros.estado == valor %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">filter_list</span> Filtrar</button>
+      <a class="btn btn-secundario" href="{% url 'cuestionarios:cuestionario_lista' %}" title="Quitar filtros" aria-label="Quitar filtros"><span class="material-symbols-outlined" aria-hidden="true">close</span></a>
+    </div>
+  </form>
+
+  <div class="overflow-x-auto">
+    <table class="tabla">
+      <thead><tr><th>Cuestionario</th><th>Estado</th><th>Apertura</th><th>Cierre</th><th class="!text-right">Preguntas</th><th class="!text-right">Puntaje total</th><th class="!text-right">Intentos</th><th class="!text-right">Acciones</th></tr></thead>
+      <tbody>
+        {% for cuestionario in cuestionarios %}
+        <tr>
+          <td class="max-w-xs">
+            <a class="font-semibold text-slate-800 hover:text-petroleo" href="{% url 'cuestionarios:cuestionario_preguntas' cuestionario.pk %}">{{ cuestionario.nombre }}</a>
+            <p class="mt-0.5 text-xs text-slate-500">{{ cuestionario.tiempo_limite_minutos }} min · {{ cuestionario.intentos_permitidos }} intento{{ cuestionario.intentos_permitidos|pluralize }} · nota máx. {{ cuestionario.calificacion_maxima }}</p>
+          </td>
+          <td>
+            {% include 'cuestionarios/componentes/_badge.html' with color=cuestionario.estado|color_estado texto=cuestionario.get_estado_display %}
+            <p class="mt-1 text-[11px] {% if cuestionario.disponible %}font-semibold text-emerald-700{% else %}text-slate-500{% endif %}">
+              {% if cuestionario.disponible %}Se puede presentar ahora{% else %}{{ cuestionario.disponible.motivo|truncatechars:48 }}{% endif %}
+            </p>
+          </td>
+          <td class="whitespace-nowrap text-slate-600">{{ cuestionario.fecha_apertura|date:"d/m/Y H:i" }}</td>
+          <td class="whitespace-nowrap text-slate-600">{{ cuestionario.fecha_cierre|date:"d/m/Y H:i" }}</td>
+          <td class="text-right tabular-nums">{{ cuestionario.num_preguntas }}</td>
+          <td class="text-right font-semibold tabular-nums text-slate-900">{{ cuestionario.puntaje_total }}</td>
+          <td class="text-right tabular-nums">{{ cuestionario.num_intentos }}</td>
+          <td class="whitespace-nowrap text-right">
+            <a class="btn-icono" href="{% url 'cuestionarios:cuestionario_preguntas' cuestionario.pk %}" title="Preguntas y estado" aria-label="Preguntas de {{ cuestionario.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">checklist</span></a>
+            <a class="btn-icono" href="{% url 'cuestionarios:cuestionario_editar' cuestionario.pk %}" title="Editar" aria-label="Editar {{ cuestionario.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8">{% include 'cuestionarios/componentes/_vacio.html' with icono="assignment" texto="No hay cuestionarios con esos filtros." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include 'cuestionarios/componentes/_paginacion.html' %}
+</section>
+{% endblock %}

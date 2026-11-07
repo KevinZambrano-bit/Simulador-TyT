@@ -1,0 +1,6 @@
+{% comment %} Título grande en negrita con su descripción en gris. Las acciones las pone cada página al lado.
+   Uso: {% include '.../_encabezado.html' with titulo="Banco de preguntas" descripcion="..." %} {% endcomment %}
+<div class="min-w-0">
+  <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{{ titulo }}</h1>
+  {% if descripcion %}<p class="mt-1 text-sm text-slate-500">{{ descripcion }}</p>{% endif %}
+</div>

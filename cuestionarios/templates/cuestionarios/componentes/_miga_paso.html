@@ -1,0 +1,3 @@
+{# Un paso extra de la miga de pan. Uso: {% include '.../_miga_paso.html' with texto="Editar" url=... %} (prefijo opcional, ej. "#") #}
+<li aria-hidden="true"><span class="material-symbols-outlined text-slate-300" style="font-size:18px">chevron_right</span></li>
+<li class="truncate">{% if url %}<a href="{{ url }}" class="font-medium text-slate-700 hover:text-petroleo">{{ prefijo }}{{ texto }}</a>{% else %}<span class="text-slate-500">{{ prefijo }}{{ texto }}</span>{% endif %}</li>

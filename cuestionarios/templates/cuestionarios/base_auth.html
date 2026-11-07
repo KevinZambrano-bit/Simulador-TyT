@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="es">
+<head>
+  {% include 'cuestionarios/componentes/_cabeza.html' %}
+  <title>{% block titulo %}Iniciar sesión{% endblock %} · Saber TyT Uniputumayo</title>
+</head>
+{# Layout sin menú lateral: acceso, contraseña olvidada y errores sin sesión #}
+<body class="min-h-screen bg-slate-100 font-sans text-slate-800 antialiased">
+  <main class="flex min-h-screen items-center justify-center px-4 py-8 sm:py-12">
+    {% block contenido %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

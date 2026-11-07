@@ -1,0 +1,26 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}{% if object %}Editar categoría{% else %}Nueva categoría{% endif %}{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with texto=object.nombre|default:"Nueva" %}{% endblock %}
+{% block contenido %}
+<div class="mb-6">
+  {% if object %}
+    {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Editar categoría" descripcion="El nombre no puede repetirse." %}
+  {% else %}
+    {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Nueva categoría" descripcion="Agregue una competencia para clasificar las preguntas." %}
+  {% endif %}
+</div>
+
+<form method="post" class="tarjeta max-w-2xl" novalidate>
+  {% csrf_token %}
+  <div class="space-y-4 p-6">
+    {% include 'cuestionarios/componentes/_errores_form.html' with errores=form.non_field_errors %}
+    {% for campo in form %}
+      <div>{% include 'cuestionarios/componentes/_campo.html' %}</div>
+    {% endfor %}
+  </div>
+  <div class="flex gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
+    <button class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar</button>
+    <a class="btn btn-secundario" href="{% url 'cuestionarios:categoria_lista' %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,9 @@
+{# Etiqueta + campo + ayuda + errores. Uso: {% include '.../_campo.html' with campo=form.nombre %} #}
+{% if campo.field.widget.input_type == 'checkbox' %}
+  <label class="flex items-center gap-2 text-sm font-medium text-slate-700" for="{{ campo.id_for_label }}">{{ campo }} {{ campo.label }}</label>
+{% else %}
+  <label class="etiqueta" for="{{ campo.id_for_label }}">{{ campo.label }}{% if campo.field.required %} <span class="text-red-600" aria-hidden="true">*</span>{% endif %}</label>
+  {{ campo }}
+{% endif %}
+{% if campo.help_text %}<p class="ayuda-campo">{{ campo.help_text|safe }}</p>{% endif %}
+{% for error in campo.errors %}<p class="error-campo"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">error</span>{{ error }}</p>{% endfor %}

@@ -1,0 +1,25 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}{% if periodo %}Editar período{% else %}Nuevo período{% endif %}{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with texto=periodo.nombre|default:"Nuevo período" %}{% endblock %}
+{% block contenido %}
+<div class="mb-6">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo=periodo|yesno:"Editar período,Nuevo período" descripcion="Los períodos no pueden traslaparse (ni dentro del mismo año ni entre años): así cada intento cae en un solo período." %}
+</div>
+<form method="post" class="tarjeta max-w-2xl" novalidate>
+  {% csrf_token %}
+  <div class="space-y-4 p-6">
+    {% include 'cuestionarios/componentes/_errores_form.html' with errores=form.non_field_errors %}
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.anio %}</div>
+      <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.nombre %}</div>
+      <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.fecha_inicio %}</div>
+      <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.fecha_fin %}</div>
+    </div>
+    <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.activo %}</div>
+  </div>
+  <div class="flex gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
+    <button class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar</button>
+    <a class="btn btn-secundario" href="{% url 'cuestionarios:periodo_lista' %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

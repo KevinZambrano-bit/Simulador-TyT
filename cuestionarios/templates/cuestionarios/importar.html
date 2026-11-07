@@ -1,0 +1,60 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}Importar Excel{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Importar preguntas desde Excel" descripcion="Cargue un .xlsx, revise la vista previa y confirme. Nada se guarda en el banco hasta que confirme." %}
+  <div class="flex flex-wrap gap-2">
+    <a class="btn btn-secundario" href="{% url 'cuestionarios:descargar_plantilla' %}"><span class="material-symbols-outlined text-emerald-700" aria-hidden="true">download</span> Descargar plantilla</a>
+    <a class="btn btn-secundario" href="{% url 'cuestionarios:importacion_lista' %}"><span class="material-symbols-outlined" aria-hidden="true">history</span> Historial</a>
+  </div>
+</div>
+
+{# Pasos del flujo #}
+<ol class="mb-6 grid gap-3 sm:grid-cols-3">
+  <li class="tarjeta flex items-center gap-3 border-petroleo p-4 ring-1 ring-petroleo">
+    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-petroleo text-sm font-bold text-white">1</span>
+    <span class="text-sm"><span class="block font-semibold text-slate-900">Cargar archivo</span><span class="text-slate-500">.xlsx de máximo 2 MB</span></span>
+  </li>
+  <li class="tarjeta flex items-center gap-3 p-4">
+    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-500">2</span>
+    <span class="text-sm"><span class="block font-semibold text-slate-900">Revisar vista previa</span><span class="text-slate-500">Válidas, duplicadas y con error</span></span>
+  </li>
+  <li class="tarjeta flex items-center gap-3 p-4">
+    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-500">3</span>
+    <span class="text-sm"><span class="block font-semibold text-slate-900">Confirmar</span><span class="text-slate-500">Se crean y se agregan al cuestionario</span></span>
+  </li>
+</ol>
+
+<div class="grid gap-6 lg:grid-cols-2">
+  <section class="tarjeta">
+    <div class="tarjeta-titulo"><h2 class="text-sm font-semibold text-slate-900">Archivo y cuestionario</h2></div>
+    {# enctype multipart/form-data: obligatorio para enviar archivos #}
+    <form method="post" enctype="multipart/form-data" class="space-y-4 p-6" novalidate>
+      {% csrf_token %}
+      {% include 'cuestionarios/componentes/_errores_form.html' with errores=form.non_field_errors %}
+      {% for campo in form %}
+        <div>{% include 'cuestionarios/componentes/_campo.html' %}</div>
+      {% endfor %}
+      <p class="text-xs text-slate-500">Máximo 2 MB. Primero verá una vista previa; nada se guarda en el banco hasta que confirme.</p>
+      <button class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">upload</span> Cargar y revisar</button>
+    </form>
+  </section>
+
+  <section class="tarjeta">
+    <div class="tarjeta-titulo"><h2 class="text-sm font-semibold text-slate-900">Formato del archivo</h2></div>
+    <div class="space-y-3 p-6 text-sm text-slate-600">
+      <p>La fila 1 lleva los encabezados y los datos empiezan en la fila 2:</p>
+      <p class="overflow-x-auto rounded-md bg-slate-50 p-3 font-mono text-xs text-slate-700">categoria | tipo | texto_base | pregunta | opcion_a | opcion_b | opcion_c | opcion_d | respuesta_correcta | retroalimentacion | puntaje</p>
+      <ul class="space-y-1.5">
+        <li><strong class="text-slate-800">tipo:</strong> MULTIPLE o VERDADERO_FALSO.</li>
+        <li><strong class="text-slate-800">MULTIPLE:</strong> de 2 a 4 opciones seguidas desde la A.</li>
+        <li><strong class="text-slate-800">VERDADERO_FALSO:</strong> solo opciones A y B.</li>
+        <li><strong class="text-slate-800">respuesta_correcta:</strong> una letra (A, B, C o D).</li>
+        <li><strong class="text-slate-800">puntaje:</strong> mayor que cero; vacío = 1.00.</li>
+        <li>Si la categoría no existe, se crea al confirmar.</li>
+        <li>Las preguntas que ya están en el banco no se duplican: se agregan al cuestionario si aún no están en él.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+{% endblock %}

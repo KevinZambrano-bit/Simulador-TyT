@@ -1,0 +1,165 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+{% include 'cuestionarios/componentes/_bienvenida.html' %}
+
+{# Tarjetas de resumen: solo las de las funcionalidades del usuario; todo sale de la base #}
+<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  {% if perms.seguridad.gestionar_preguntas %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Preguntas" valor=totales.total icono="quiz" detalle=totales.activas|stringformat:"s"|add:" activas" %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Categorías" valor=num_categorias icono="category" detalle=categorias_activas|stringformat:"s"|add:" activas" color="azul" %}
+  {% endif %}
+  {% if perms.seguridad.configurar_cuestionarios or perms.seguridad.consultar_resultados %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Cuestionarios" valor=num_cuestionarios icono="assignment" detalle=detalle_cuestionarios color="verde" %}
+  {% endif %}
+  {% if perms.seguridad.gestionar_usuarios %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Usuarios" valor=num_usuarios icono="group" detalle=usuarios_activos|stringformat:"s"|add:" cuentas activas" color="gris" %}
+  {% endif %}
+  {% if perms.seguridad.importar_preguntas %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Importaciones" valor=num_importaciones icono="upload_file" detalle=importaciones_pendientes|stringformat:"s"|add:" pendientes" color="ambar" %}
+  {% endif %}
+</div>
+
+{% if perms.seguridad.gestionar_preguntas %}
+<div class="mt-6 grid gap-6 lg:grid-cols-5">
+  {# Dona de preguntas por categoría (SVG; la tabla de al lado es la vista en datos) #}
+  <section class="tarjeta lg:col-span-2" aria-labelledby="titulo-dona">
+    <div class="tarjeta-titulo">
+      <h2 id="titulo-dona" class="text-sm font-semibold text-slate-900">Preguntas por categoría</h2>
+      <a href="{% url 'cuestionarios:pregunta_lista' %}" class="text-xs font-semibold text-petroleo hover:underline">Ver banco</a>
+    </div>
+    {% if dona %}
+      <div class="flex flex-col items-center gap-6 p-5 sm:flex-row lg:flex-col">
+        <figure class="relative h-44 w-44 shrink-0">
+          <svg viewBox="0 0 42 42" class="h-full w-full" role="img" aria-label="Distribución de {{ totales.total }} preguntas por categoría">
+            <circle cx="21" cy="21" r="15.915" fill="none" stroke="#f1f5f9" stroke-width="6"></circle>
+            {% for segmento in dona %}
+              <circle cx="21" cy="21" r="15.915" fill="none" stroke="{{ segmento.color }}" stroke-width="6"
+                      stroke-dasharray="{{ segmento.trazo }}" stroke-dashoffset="{{ segmento.desfase }}"
+                      class="cursor-default transition-opacity hover:opacity-80">
+                <title>{{ segmento.nombre }}: {{ segmento.valor }} pregunta{{ segmento.valor|pluralize }} ({{ segmento.porcentaje }} %)</title>
+              </circle>
+            {% endfor %}
+          </svg>
+          <figcaption class="absolute inset-0 flex flex-col items-center justify-center">
+            <span class="text-2xl font-bold text-slate-900">{{ totales.total }}</span>
+            <span class="text-[11px] uppercase tracking-wider text-slate-500">preguntas</span>
+          </figcaption>
+        </figure>
+        <ul class="w-full space-y-2 text-sm">
+          {% for segmento in dona %}
+            <li class="flex items-center gap-2">
+              <span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ segmento.color }}" aria-hidden="true"></span>
+              <span class="min-w-0 flex-1 truncate text-slate-700" title="{{ segmento.nombre }}">{{ segmento.nombre }}</span>
+              <span class="font-semibold tabular-nums text-slate-900">{{ segmento.valor }}</span>
+              <span class="w-12 text-right text-xs tabular-nums text-slate-500">{{ segmento.porcentaje }} %</span>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% else %}
+      {% include 'cuestionarios/componentes/_vacio.html' with icono="donut_large" texto="Todavía no hay preguntas en el banco." %}
+    {% endif %}
+  </section>
+
+  {# Conteo por categoría y tipo (lo que mostraba el inicio del Avance 4) #}
+  <section class="tarjeta overflow-hidden lg:col-span-3" aria-labelledby="titulo-tipos">
+    <div class="tarjeta-titulo">
+      <h2 id="titulo-tipos" class="text-sm font-semibold text-slate-900">Preguntas por categoría y tipo</h2>
+      <a class="btn btn-primario btn-sm" href="{% url 'cuestionarios:pregunta_crear' %}"><span class="material-symbols-outlined" style="font-size:18px" aria-hidden="true">add</span> Nueva pregunta</a>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="tabla">
+        <thead>
+          <tr><th>Categoría</th><th class="!text-right">Selección múltiple</th><th class="!text-right">Verdadero o falso</th><th class="!text-right">Activas</th><th class="!text-right">Total</th></tr>
+        </thead>
+        <tbody>
+          {% for categoria in categorias %}
+          <tr>
+            <td>
+              <a class="font-medium text-slate-800 hover:text-petroleo" href="{% url 'cuestionarios:pregunta_lista' %}?categoria={{ categoria.pk }}">{{ categoria.nombre }}</a>
+              {% if not categoria.activa %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Inactiva" %}{% endif %}
+            </td>
+            <td class="text-right tabular-nums">{{ categoria.multiple }}</td>
+            <td class="text-right tabular-nums">{{ categoria.verdadero_falso }}</td>
+            <td class="text-right tabular-nums">{{ categoria.activas }}</td>
+            <td class="text-right font-semibold tabular-nums text-slate-900">{{ categoria.total }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5">{% include 'cuestionarios/componentes/_vacio.html' with icono="category" texto="No hay categorías registradas." %}</td></tr>
+          {% endfor %}
+        </tbody>
+        {% if categorias %}
+        <tfoot class="border-t border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900">
+          <tr>
+            <td class="px-4 py-3">Total</td>
+            <td class="px-4 py-3 text-right tabular-nums">{{ totales.multiple }}</td>
+            <td class="px-4 py-3 text-right tabular-nums">{{ totales.verdadero_falso }}</td>
+            <td class="px-4 py-3 text-right tabular-nums">{{ totales.activas }}</td>
+            <td class="px-4 py-3 text-right tabular-nums">{{ totales.total }}</td>
+          </tr>
+        </tfoot>
+        {% endif %}
+      </table>
+    </div>
+  </section>
+</div>
+
+{% endif %}
+
+<div class="mt-6 grid gap-6 lg:grid-cols-5">
+  {# Actividad reciente: últimas importaciones #}
+  {% if perms.seguridad.importar_preguntas %}
+  <section class="tarjeta overflow-hidden lg:col-span-3" aria-labelledby="titulo-recientes">
+    <div class="tarjeta-titulo">
+      <h2 id="titulo-recientes" class="text-sm font-semibold text-slate-900">Actividad reciente · importaciones</h2>
+      <a href="{% url 'cuestionarios:importacion_lista' %}" class="text-xs font-semibold text-petroleo hover:underline">Ver historial</a>
+    </div>
+    {% if recientes %}
+      <div class="overflow-x-auto">
+        <table class="tabla">
+          <thead><tr><th>Fecha</th><th>Archivo</th><th>Cuestionario</th><th class="!text-right">Filas</th><th>Estado</th></tr></thead>
+          <tbody>
+            {% for importacion in recientes %}
+            <tr>
+              <td class="whitespace-nowrap text-slate-500">{{ importacion.fecha_importacion|date:"d/m/Y H:i" }}</td>
+              <td><a class="font-medium text-slate-800 hover:text-petroleo" href="{% url 'cuestionarios:importacion_detalle' importacion.pk %}">{{ importacion.nombre_archivo|truncatechars:32 }}</a></td>
+              <td class="text-slate-600">{{ importacion.cuestionario|truncatechars:30 }}</td>
+              <td class="text-right tabular-nums">{{ importacion.total_filas }}</td>
+              <td>{% include 'cuestionarios/_estado_importacion.html' %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      {% include 'cuestionarios/componentes/_vacio.html' with icono="history" texto="Todavía no hay importaciones." %}
+    {% endif %}
+  </section>
+
+  {% endif %}
+
+  {# Cuestionarios por estado #}
+  {% if perms.seguridad.configurar_cuestionarios or perms.seguridad.consultar_resultados %}
+  <section class="tarjeta lg:col-span-2" aria-labelledby="titulo-estados">
+    <div class="tarjeta-titulo">
+      <h2 id="titulo-estados" class="text-sm font-semibold text-slate-900">Cuestionarios por estado</h2>
+      <span class="badge badge-gris">M10 próximamente</span>
+    </div>
+    {% if num_cuestionarios %}
+      <ul class="divide-y divide-slate-100">
+        {% for fila in cuestionarios_por_estado %}
+          <li class="flex items-center justify-between px-5 py-3 text-sm">
+            {% include 'cuestionarios/componentes/_badge.html' with color=fila.estado|color_estado texto=fila.nombre %}
+            <span class="font-semibold tabular-nums text-slate-900">{{ fila.cantidad }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      {% include 'cuestionarios/componentes/_vacio.html' with icono="assignment" texto="Todavía no hay cuestionarios." %}
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

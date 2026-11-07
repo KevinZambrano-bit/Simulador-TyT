@@ -1,0 +1,41 @@
+{% load simulador %}
+{# Lado derecho de la barra superior: zona horaria y menú del usuario #}
+  <div class="hidden items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 md:flex" title="Zona horaria del sistema">
+    <span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">schedule</span>
+    {{ sistema.zona_horaria }}
+  </div>
+
+  <div class="relative">
+    <button id="boton-usuario" type="button" class="flex items-center gap-2.5 rounded-md py-1 pl-1 pr-2 text-left hover:bg-slate-100" aria-haspopup="true" aria-expanded="false" aria-controls="menu-usuario">
+      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-petroleo text-sm font-bold text-white">{{ user|iniciales }}</span>
+      <span class="hidden min-w-0 sm:block">
+        <span class="block max-w-[12rem] truncate text-sm font-semibold text-slate-800">{{ user.get_full_name|default:user.username }}</span>
+        <span class="block text-xs text-slate-500">{{ rol|default:"Sin rol" }} ({{ user.username }})</span>
+      </span>
+      <span class="material-symbols-outlined text-slate-400" aria-hidden="true">expand_more</span>
+    </button>
+    <div id="menu-usuario" class="absolute right-0 z-30 mt-2 hidden w-60 overflow-hidden rounded-md border border-slate-200 bg-white py-1 shadow-lg" role="menu">
+      <div class="border-b border-slate-100 px-4 py-2.5 sm:hidden">
+        <p class="truncate text-sm font-semibold">{{ user.get_full_name|default:user.username }}</p>
+        <p class="text-xs text-slate-500">{{ rol|default:"Sin rol" }} ({{ user.username }})</p>
+      </div>
+      <a href="{% url 'cuestionarios:perfil' %}" class="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" role="menuitem">
+        <span class="material-symbols-outlined text-slate-400" aria-hidden="true">person</span> Mi perfil
+      </a>
+      <a href="{% url 'cuestionarios:perfil' %}#cambiar-clave" class="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" role="menuitem">
+        <span class="material-symbols-outlined text-slate-400" aria-hidden="true">key</span> Cambiar contraseña
+      </a>
+      {% if user.is_superuser %}
+      <a href="{% url 'admin:index' %}" class="flex items-center gap-2.5 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50" role="menuitem">
+        <span class="material-symbols-outlined text-slate-400" aria-hidden="true">database</span> Administración de Django
+      </a>
+      {% endif %}
+      {# Cerrar sesión solo por POST (LogoutView de Django) #}
+      <form method="post" action="{% url 'cuestionarios:salir' %}" class="border-t border-slate-100">
+        {% csrf_token %}
+        <button type="submit" class="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm text-red-700 hover:bg-red-50" role="menuitem">
+          <span class="material-symbols-outlined" aria-hidden="true">logout</span> Cerrar sesión
+        </button>
+      </form>
+    </div>
+  </div>

@@ -1,0 +1,6 @@
+{% extends plantilla_base %}
+{# Django la usa al lanzar PermissionDenied. plantilla_base viene de context_processors.simulador #}
+{% block titulo %}Acceso denegado{% endblock %}
+{% block contenido %}
+  {% include 'cuestionarios/componentes/_pagina_error.html' with codigo=403 icono="lock" titulo="No tiene permiso para ver esta página" texto=exception|default:"Su rol no tiene acceso a este módulo." %}
+{% endblock %}

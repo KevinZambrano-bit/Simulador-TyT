@@ -1,0 +1,100 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+{% include 'cuestionarios/componentes/_bienvenida.html' %}
+
+<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+  {% if perms.seguridad.presentar_evaluaciones %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Cuestionarios disponibles" valor=disponibles|length icono="assignment" detalle="Abiertos hoy, dentro de sus fechas" color="verde" %}
+  {% endif %}
+  {% if perms.seguridad.ver_calificacion_propia %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Intentos realizados" valor=num_intentos icono="history_edu" detalle="Con su código "|add:user.username color="azul" %}
+  {% if mejor %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Mejor nota" valor=mejor.calificacion icono="emoji_events" detalle=mejor_detalle color="ambar" %}
+  {% else %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Mejor nota" valor=None icono="emoji_events" detalle="Aún no tiene intentos finalizados" color="gris" %}
+  {% endif %}
+  {% endif %}
+</div>
+
+{# Cuestionarios DISPONIBLES dentro de sus fechas (presentar_evaluaciones) #}
+{% if perms.seguridad.presentar_evaluaciones %}
+<section class="tarjeta mt-6 overflow-hidden" aria-labelledby="titulo-disponibles">
+  <div class="tarjeta-titulo">
+    <h2 id="titulo-disponibles" class="text-sm font-semibold text-slate-900">Cuestionarios disponibles</h2>
+    <span class="text-xs text-slate-500">Hora de Colombia · {% now "d/m/Y H:i" %}</span>
+  </div>
+  {% if disponibles %}
+    <ul class="divide-y divide-slate-100">
+      {% for cuestionario in disponibles %}
+        <li class="flex flex-col gap-4 px-5 py-4 md:flex-row md:items-center">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="font-semibold text-slate-900">{{ cuestionario.nombre }}</p>
+              {% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Disponible" %}
+            </div>
+            {% if cuestionario.descripcion %}<p class="mt-1 text-sm text-slate-500">{{ cuestionario.descripcion|truncatechars:140 }}</p>{% endif %}
+            <dl class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
+              <div class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">event</span><dt class="sr-only">Cierra</dt><dd>Cierra el {{ cuestionario.fecha_cierre|date:"d/m/Y H:i" }}</dd></div>
+              <div class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">timer</span><dt class="sr-only">Tiempo</dt><dd>{{ cuestionario.tiempo_limite_minutos }} min</dd></div>
+              <div class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">quiz</span><dt class="sr-only">Preguntas</dt><dd>{{ cuestionario.num_preguntas }} pregunta{{ cuestionario.num_preguntas|pluralize }}</dd></div>
+              <div class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">grade</span><dt class="sr-only">Aprobación</dt><dd>Aprueba con {{ cuestionario.calificacion_aprobacion }} de {{ cuestionario.calificacion_maxima }}</dd></div>
+            </dl>
+          </div>
+            <div class="flex items-center gap-4 md:w-72 md:justify-end">
+              <div class="text-right">
+                <p class="text-xs text-slate-500">Intentos restantes</p>
+                <p class="text-lg font-bold tabular-nums {% if cuestionario.intentos_restantes %}text-slate-900{% else %}text-red-700{% endif %}">{{ cuestionario.intentos_restantes }} <span class="text-sm font-normal text-slate-500">de {{ cuestionario.intentos_permitidos }}</span></p>
+              </div>
+              <form action="{% url 'cuestionarios:iniciar_intento' cuestionario.pk %}" method="post">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-primario" {% if not cuestionario.intentos_restantes %}disabled{% endif %}>
+                  <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span> Presentar
+                </button>
+              </form>
+            </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {% include 'cuestionarios/componentes/_vacio.html' with icono="event_busy" texto="No hay cuestionarios disponibles en este momento." %}
+  {% endif %}
+</section>
+
+{% endif %}
+
+{# SUS intentos anteriores: codigo_participante = username (ver_calificacion_propia) #}
+{% if perms.seguridad.ver_calificacion_propia %}
+<section class="tarjeta mt-6 overflow-hidden" aria-labelledby="titulo-intentos">
+  <div class="tarjeta-titulo">
+    <h2 id="titulo-intentos" class="text-sm font-semibold text-slate-900">Mis intentos</h2>
+  </div>
+  {% if intentos %}
+    <div class="overflow-x-auto">
+      <table class="tabla">
+        <thead><tr><th>Cuestionario</th><th class="!text-right">Intento</th><th>Inicio</th><th class="!text-right">Puntaje</th><th class="!text-right">Nota</th><th>Resultado</th></tr></thead>
+        <tbody>
+          {% for intento in intentos %}
+          <tr class="hover:bg-slate-50 cursor-pointer" onclick="window.location.href='{% if intento.estado == 'EN_CURSO' %}{% url 'cuestionarios:examen' intento.pk %}{% else %}{% url 'cuestionarios:resultado' intento.pk %}{% endif %}'">
+            <td class="font-medium text-slate-800">{{ intento.cuestionario.nombre }}</td>
+            <td class="text-right tabular-nums">#{{ intento.numero_intento }}</td>
+            <td class="whitespace-nowrap text-slate-500">{{ intento.fecha_inicio|date:"d/m/Y H:i" }}</td>
+            <td class="text-right tabular-nums">{{ intento.puntaje_obtenido }} / {{ intento.puntaje_total }}</td>
+            <td class="text-right font-semibold tabular-nums text-slate-900">{{ intento.calificacion|default_if_none:"—" }}</td>
+            <td>
+              {% if intento.aprobado is True %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Aprobado" %}
+              {% elif intento.aprobado is False %}{% include 'cuestionarios/componentes/_badge.html' with color="rojo" texto="Reprobado" %}
+              {% else %}{% include 'cuestionarios/componentes/_badge.html' with color=intento.estado|color_estado texto=intento.get_estado_display %}{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% include 'cuestionarios/componentes/_vacio.html' with icono="history_edu" texto="Todavía no ha presentado ningún cuestionario." %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

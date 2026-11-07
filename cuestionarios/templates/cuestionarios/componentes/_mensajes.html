@@ -1,0 +1,17 @@
+{# Mensajes de django.contrib.messages con los colores de estado #}
+{% if messages %}
+<div class="mb-5 space-y-2">
+  {% for mensaje in messages %}
+    {% with etiqueta=mensaje.tags %}
+    <div role="{% if etiqueta == 'error' %}alert{% else %}status{% endif %}"
+         class="flex items-start gap-3 rounded-md border px-4 py-3 text-sm {% if etiqueta == 'success' %}border-emerald-200 bg-emerald-50 text-emerald-800{% elif etiqueta == 'warning' %}border-amber-200 bg-amber-50 text-amber-900{% elif etiqueta == 'error' %}border-red-200 bg-red-50 text-red-800{% else %}border-sky-200 bg-sky-50 text-sky-800{% endif %}">
+      <span class="material-symbols-outlined icono-relleno mt-px" aria-hidden="true">{% if etiqueta == 'success' %}check_circle{% elif etiqueta == 'warning' %}warning{% elif etiqueta == 'error' %}error{% else %}info{% endif %}</span>
+      <div class="flex-1">{{ mensaje }}</div>
+      <button type="button" data-cerrar-mensaje class="rounded p-0.5 opacity-60 hover:opacity-100" aria-label="Cerrar mensaje">
+        <span class="material-symbols-outlined" style="font-size:18px" aria-hidden="true">close</span>
+      </button>
+    </div>
+    {% endwith %}
+  {% endfor %}
+</div>
+{% endif %}

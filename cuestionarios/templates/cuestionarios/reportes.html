@@ -1,0 +1,418 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}Consultas y reportes{% endblock %}
+{% block contenido %}
+<div class="mb-4 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Consultas y reportes" descripcion="Resultados de los simulacros por año, período, curso, eje temático y estudiante. Los Excel exportan todos los registros de los filtros aplicados." %}
+  <details class="relative">
+    <summary class="btn btn-exito cursor-pointer list-none"><span class="material-symbols-outlined" aria-hidden="true">download</span> Exportar a Excel</summary>
+    <div class="absolute right-0 z-20 mt-2 w-72 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+      {% for tipo, nombre in reportes_excel %}
+        <a class="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+           href="{% url 'cuestionarios:reportes_exportar' tipo %}{% if qs_filtros %}?{{ qs_filtros }}{% endif %}">
+          <span class="material-symbols-outlined text-emerald-700" aria-hidden="true">table_view</span>{{ nombre }}
+        </a>
+      {% endfor %}
+    </div>
+  </details>
+</div>
+
+<div role="note" class="mb-4 flex items-start gap-3 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+  <span class="material-symbols-outlined icono-relleno mt-px" aria-hidden="true">rule</span>
+  <p>{{ regla }}</p>
+</div>
+
+<div id="avisos-filtros" role="status" aria-live="polite">
+  {% if filtros.avisos %}
+  <div class="mb-4 flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+    <span class="material-symbols-outlined icono-relleno mt-px" aria-hidden="true">filter_alt_off</span>
+    <ul class="space-y-0.5">{% for aviso in filtros.avisos %}<li>{{ aviso }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+</div>
+
+{# Filtros jerárquicos: Año -> Período -> Curso -> Eje -> Estudiante #}
+<form method="get" id="form-filtros" class="tarjeta mb-6 p-4" data-url-opciones="{% url 'cuestionarios:reportes_opciones' %}">
+  <input type="hidden" name="consulta" value="{{ seleccion.consulta }}">
+  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+    <div>
+      <label class="etiqueta" for="f-anio">Año</label>
+      <select id="f-anio" name="anio" class="campo" data-nivel="anios">
+        <option value="">Todos</option>
+        {% for o in opciones.anios %}<option value="{{ o.valor }}" {% if o.valor == seleccion.anio %}selected{% endif %}>{{ o.texto }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="etiqueta" for="f-periodo">Período</label>
+      <select id="f-periodo" name="periodo" class="campo" data-nivel="periodos">
+        <option value="">Todos</option>
+        {% for o in opciones.periodos %}<option value="{{ o.valor }}" {% if o.valor == seleccion.periodo %}selected{% endif %}>{{ o.texto }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="etiqueta" for="f-curso">Curso / grupo</label>
+      <select id="f-curso" name="curso" class="campo" data-nivel="cursos">
+        <option value="">Todos</option>
+        {% for o in opciones.cursos %}<option value="{{ o.valor }}" {% if o.valor == seleccion.curso %}selected{% endif %}>{{ o.texto }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="etiqueta" for="f-eje">Eje temático</label>
+      <select id="f-eje" name="eje" class="campo" data-nivel="ejes">
+        <option value="">Todos</option>
+        {% for o in opciones.ejes %}<option value="{{ o.valor }}" {% if o.valor == seleccion.eje %}selected{% endif %}>{{ o.texto }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="lg:col-span-2">
+      <label class="etiqueta" for="f-estudiante">Estudiante</label>
+      <div class="flex gap-2">
+        <input type="search" id="f-buscar" name="q" value="{{ seleccion.q }}" placeholder="Buscar nombre o código" class="campo w-2/5" aria-label="Buscar estudiante por nombre o código" maxlength="60">
+        <select id="f-estudiante" name="estudiante" class="campo w-3/5" data-nivel="estudiantes">
+          {% if not opciones.estudiantes and seleccion.q %}
+            <option value="">Ningún estudiante coincide</option>
+          {% else %}
+            <option value="">Todos</option>
+            {% for o in opciones.estudiantes %}<option value="{{ o.valor }}" {% if o.valor == seleccion.estudiante or opciones.estudiantes|length == 1 and not seleccion.estudiante and seleccion.q %}selected{% endif %}>{{ o.texto }}</option>{% endfor %}
+          {% endif %}
+        </select>
+      </div>
+    </div>
+  </div>
+  <div class="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-slate-100 pt-4">
+    <div class="flex flex-wrap items-end gap-2">
+      <button class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">search</span> Consultar</button>
+      <a class="btn btn-secundario" href="{% url 'cuestionarios:reportes' %}?consulta={{ seleccion.consulta }}"><span class="material-symbols-outlined" aria-hidden="true">filter_alt_off</span> Limpiar filtros</a>
+    </div>
+    <div class="w-full sm:w-64">
+      <label class="etiqueta" for="f-orden">Ordenar por</label>
+      <select id="f-orden" name="orden" class="campo" onchange="this.form.submit()">
+        {% for valor, texto in ordenes.items %}<option value="{{ valor }}" {% if valor == seleccion.orden %}selected{% endif %}>{{ texto }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <p class="mt-3 text-xs text-slate-500"><span class="font-semibold">Filtros aplicados:</span> {{ filtros.descripcion }}</p>
+</form>
+
+{# Indicadores (solo intentos terminados) #}
+<section aria-labelledby="titulo-indicadores" class="mb-6">
+  <h2 id="titulo-indicadores" class="etiqueta-seccion mb-3">Indicadores · intentos terminados que cumplen los filtros</h2>
+  <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Estudiantes" valor=indicadores.estudiantes icono="person" detalle="personas distintas" %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Intentos terminados" valor=indicadores.terminados icono="history_edu" detalle="presentaciones (uno puede tener varios)" color="azul" %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Promedio" valor=indicadores.promedio_nota_5 icono="functions" detalle="escala 0,0 a 5,0" color="verde" %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Nota mínima" valor=indicadores.minimo_nota_5 icono="south" color="rojo" %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Nota máxima" valor=indicadores.maximo_nota_5 icono="north" color="verde" %}
+    {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="% de aprobación" valor=indicadores.porcentaje_aprobados sufijo=" %" icono="verified" detalle=indicadores.aprobados|stringformat:"s"|add:" aprobados" color="ambar" %}
+  </div>
+  <p class="mt-2 text-xs text-slate-500">
+    <strong>Estudiantes</strong> cuenta personas; <strong>intentos</strong> cuenta presentaciones: un estudiante con 2 intentos suma 1 y 2.
+    {% if indicadores.en_curso %}Hay {{ indicadores.en_curso }} intento{{ indicadores.en_curso|pluralize }} en curso que no entra{{ indicadores.en_curso|pluralize:"n" }} en estos indicadores.{% endif %}
+    {% if filtros.eje %}La nota es la del intento completo (todos los ejes).{% endif %}
+  </p>
+
+  {% if indicadores_eje %}
+  <div class="tarjeta mt-4 p-5">
+    <h3 class="text-sm font-semibold text-slate-900">Indicadores del eje «{{ filtros.eje.nombre }}» · salen de las respuestas de ese eje</h3>
+    <dl class="mt-3 grid grid-cols-2 gap-4 text-sm sm:grid-cols-3 lg:grid-cols-6">
+      <div><dt class="text-xs text-slate-500">Estudiantes</dt><dd class="text-xl font-bold tabular-nums">{{ indicadores_eje.estudiantes }}</dd></div>
+      <div><dt class="text-xs text-slate-500">Respuestas registradas</dt><dd class="text-xl font-bold tabular-nums">{{ indicadores_eje.registradas }}</dd></div>
+      <div><dt class="text-xs text-slate-500">Aciertos</dt><dd class="text-xl font-bold tabular-nums text-emerald-700">{{ indicadores_eje.aciertos }}</dd></div>
+      <div><dt class="text-xs text-slate-500">Errores</dt><dd class="text-xl font-bold tabular-nums text-red-700">{{ indicadores_eje.errores }}</dd></div>
+      <div><dt class="text-xs text-slate-500">Sin responder</dt><dd class="text-xl font-bold tabular-nums">{{ indicadores_eje.sin_responder }}</dd></div>
+      <div><dt class="text-xs text-slate-500">% de aciertos</dt><dd class="text-xl font-bold tabular-nums">{{ indicadores_eje.porcentaje|default_if_none:"—" }}{% if indicadores_eje.porcentaje is not None %} %{% endif %}</dd></div>
+    </dl>
+    <p class="mt-2 text-xs text-slate-500">No se calcula una nota por eje: el % de aciertos es aciertos ÷ respuestas registradas (las no respondidas cuentan como no acertadas).</p>
+  </div>
+  {% endif %}
+</section>
+
+{# Las 7 consultas, con los mismos filtros #}
+<nav class="mb-4 overflow-x-auto" aria-label="Consultas">
+  <ul class="flex min-w-max gap-1 border-b border-slate-200">
+    {% for valor, nombre in consultas %}
+      <li>
+        <a href="{% querystring consulta=valor page=None %}"
+           class="-mb-px block border-b-2 px-3 py-2 text-sm font-medium {% if valor == seleccion.consulta %}border-petroleo text-petroleo{% else %}border-transparent text-slate-500 hover:text-slate-800{% endif %}"
+           {% if valor == seleccion.consulta %}aria-current="page"{% endif %}>{{ nombre }}</a>
+      </li>
+    {% endfor %}
+  </ul>
+</nav>
+
+<section class="tarjeta overflow-hidden" aria-live="polite">
+  {% if seleccion.consulta == 'historial' and not filtros.estudiante %}
+    {% include 'cuestionarios/componentes/_vacio.html' with icono="person_search" texto="Elija un estudiante en los filtros para ver su historial individual." %}
+  {% elif not pagina.object_list %}
+    {% include 'cuestionarios/componentes/_vacio.html' with icono="search_off" texto="Sin resultados para los filtros aplicados." %}
+  {% else %}
+    <div class="overflow-x-auto">
+      {% if seleccion.consulta == 'consolidado' %}
+        <table class="tabla">
+          <thead><tr><th>Estudiante</th><th>Código</th><th>Simulacro</th><th>Fecha</th><th>Período</th><th>Curso</th><th class="!text-right">Nota (0–5)</th><th>Estado</th></tr></thead>
+          <tbody>
+          {% for i in pagina %}
+            <tr>
+              <td class="font-medium text-slate-800">{{ i.nombre_participante }}</td>
+              <td class="font-mono text-xs">{{ i.codigo_participante }}</td>
+              <td>{{ i.cuestionario.nombre }}</td>
+              <td class="whitespace-nowrap text-slate-500">{{ i.fecha_inicio|date:"d/m/Y H:i" }}</td>
+              <td>{{ i.periodo_nombre|default:"—" }}</td>
+              <td>{{ i.curso_nombre|default:"—" }}</td>
+              <td class="text-right font-semibold tabular-nums">{{ i.nota_5|default_if_none:"—" }}</td>
+              <td>
+                {% if i.estado == 'EN_CURSO' %}{% include 'cuestionarios/componentes/_badge.html' with color="azul" texto="En curso" %}
+                {% elif i.aprobado %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Aprobado" %}
+                {% else %}{% include 'cuestionarios/componentes/_badge.html' with color="rojo" texto="Reprobado" %}{% endif %}
+                {% if i.estado == 'EXPIRADO' %}<span class="ml-1 text-xs text-slate-500">(expirado)</span>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+
+      {% elif seleccion.consulta == 'periodos' or seleccion.consulta == 'cursos' %}
+        <table class="tabla">
+          <thead><tr><th>Año</th><th>Período</th>{% if seleccion.consulta == 'cursos' %}<th>Curso</th>{% endif %}<th class="!text-right">Estudiantes</th><th class="!text-right">Intentos</th><th class="!text-right">Promedio</th><th class="!text-right">Mínima</th><th class="!text-right">Máxima</th><th class="!text-right">% aprobación</th></tr></thead>
+          <tbody>
+          {% for f in pagina %}
+            <tr>
+              <td>{{ f.anio|default:"—" }}</td><td class="font-medium text-slate-800">{{ f.periodo_nombre|default:"Sin período" }}</td>
+              {% if seleccion.consulta == 'cursos' %}<td>{{ f.curso_nombre|default:"Sin curso" }}</td>{% endif %}
+              <td class="text-right tabular-nums">{{ f.estudiantes }}</td><td class="text-right tabular-nums">{{ f.intentos }}</td>
+              <td class="text-right font-semibold tabular-nums">{{ f.promedio|default_if_none:"—" }}</td>
+              <td class="text-right tabular-nums">{{ f.minimo|default_if_none:"—" }}</td><td class="text-right tabular-nums">{{ f.maximo|default_if_none:"—" }}</td>
+              <td class="text-right tabular-nums">{{ f.porcentaje_aprobados|default_if_none:"—" }}{% if f.porcentaje_aprobados is not None %} %{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+
+      {% elif seleccion.consulta == 'ejes' %}
+        <table class="tabla">
+          <thead><tr><th>Eje temático</th><th class="!text-right">Registradas</th><th class="!text-right">Respondidas</th><th class="!text-right">Correctas</th><th class="!text-right">Errores</th><th class="!text-right">Sin responder</th><th class="!text-right">% de aciertos</th></tr></thead>
+          <tbody>
+          {% for f in pagina %}
+            <tr>
+              <td class="font-medium text-slate-800">{{ f.eje_nombre }}</td>
+              <td class="text-right tabular-nums">{{ f.registradas }}</td><td class="text-right tabular-nums">{{ f.respondidas }}</td>
+              <td class="text-right tabular-nums text-emerald-700">{{ f.aciertos }}</td><td class="text-right tabular-nums text-red-700">{{ f.errores }}</td>
+              <td class="text-right tabular-nums">{{ f.sin_responder }}</td>
+              <td class="text-right font-semibold tabular-nums">{{ f.porcentaje|default_if_none:"—" }}{% if f.porcentaje is not None %} %{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <p class="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">No se inventa una nota por eje: se muestran respuestas y aciertos de intentos terminados.</p>
+
+      {% elif seleccion.consulta == 'estudiantes' %}
+        <table class="tabla">
+          <thead><tr><th>Estudiante</th><th>Código</th><th class="!text-right">Intentos</th><th class="!text-right">Promedio</th><th class="!text-right">Mínima</th><th class="!text-right">Máxima</th><th class="!text-right">Aprobados</th><th>Último intento</th></tr></thead>
+          <tbody>
+          {% for f in pagina %}
+            <tr>
+              <td class="font-medium text-slate-800">{{ f.nombre }}</td><td class="font-mono text-xs">{{ f.codigo_participante }}</td>
+              <td class="text-right tabular-nums">{{ f.intentos }}</td>
+              <td class="text-right font-semibold tabular-nums">{{ f.promedio|floatformat:2 }}</td>
+              <td class="text-right tabular-nums">{{ f.minimo }}</td><td class="text-right tabular-nums">{{ f.maximo }}</td>
+              <td class="text-right tabular-nums">{{ f.aprobados }} de {{ f.intentos }}</td>
+              <td class="whitespace-nowrap text-slate-500">{{ f.ultimo|date:"d/m/Y H:i" }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+
+      {% elif seleccion.consulta == 'historial' %}
+        {% if grafico %}
+        <figure class="border-b border-slate-100 p-5">
+          <figcaption class="mb-2 text-sm font-semibold text-slate-900">Evolución de la nota de {{ filtros.estudiante_nombre }} <span class="font-normal text-slate-500">(escala 0 a 5, intentos terminados)</span></figcaption>
+          <svg viewBox="0 0 {{ grafico.ancho }} {{ grafico.alto }}" class="h-auto w-full max-w-3xl" role="img" aria-label="Evolución de la nota en {{ grafico.puntos|length }} intentos; los valores están en la tabla de abajo">
+            {% for l in grafico.lineas %}
+              <line x1="{{ grafico.izquierda }}" x2="{{ grafico.derecha }}" y1="{{ l.y }}" y2="{{ l.y }}" stroke="#e2e8f0" stroke-width="1"></line>
+              <text x="{{ grafico.izquierda|add:-8 }}" y="{{ l.y }}" dy="4" text-anchor="end" font-size="11" fill="#64748b">{{ l.valor }}</text>
+            {% endfor %}
+            <polyline points="{{ grafico.trazo }}" fill="none" stroke="#1F4E6B" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>
+            {% for p in grafico.puntos %}
+              <g>
+                <circle cx="{{ p.x }}" cy="{{ p.y }}" r="12" fill="transparent"><title>{{ p.cuestionario }} · {{ p.fecha|date:"d/m/Y" }}: {{ p.nota }}</title></circle>
+                <circle cx="{{ p.x }}" cy="{{ p.y }}" r="4.5" fill="#1F4E6B" stroke="#ffffff" stroke-width="2" pointer-events="none"></circle>
+                <text x="{{ p.x }}" y="{{ grafico.base|add:18 }}" text-anchor="middle" font-size="10" fill="#64748b">{{ p.fecha|date:"d/m/y" }}</text>
+                {% if forloop.last %}<text x="{{ p.x }}" y="{{ p.y }}" dy="-10" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">{{ p.nota }}</text>{% endif %}
+              </g>
+            {% endfor %}
+          </svg>
+        </figure>
+        {% endif %}
+        <table class="tabla">
+          <thead><tr><th>Fecha</th><th>Simulacro</th><th>Período</th><th>Curso</th><th class="!text-right">Respondidas</th><th class="!text-right">Aciertos</th><th class="!text-right">Errores</th><th class="!text-right">Nota (0–5)</th><th>Estado</th></tr></thead>
+          <tbody>
+          {% for i in pagina %}
+            <tr>
+              <td class="whitespace-nowrap text-slate-500">{{ i.fecha_inicio|date:"d/m/Y H:i" }}</td><td class="font-medium text-slate-800">{{ i.cuestionario.nombre }}</td>
+              <td>{{ i.periodo_nombre|default:"—" }}</td><td>{{ i.curso_nombre|default:"—" }}</td>
+              <td class="text-right tabular-nums">{{ i.respondidas }} de {{ i.preguntas }}</td><td class="text-right tabular-nums text-emerald-700">{{ i.aciertos }}</td>
+              <td class="text-right tabular-nums text-red-700">{{ i.errores }}</td><td class="text-right font-semibold tabular-nums">{{ i.nota_5|default_if_none:"—" }}</td>
+              <td>{% include 'cuestionarios/componentes/_badge.html' with color=i.estado|color_estado texto=i.get_estado_display %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+
+      {% else %}
+        <table class="tabla">
+          <thead><tr><th>Pregunta</th><th>Eje</th><th class="!text-right">Total de respuestas</th><th class="!text-right">Errores</th><th class="!text-right">Sin responder</th><th class="!text-right">% de acierto</th></tr></thead>
+          <tbody>
+          {% for f in pagina %}
+            <tr>
+              <td class="max-w-md"><span class="font-mono text-xs text-slate-400">#{{ f.pregunta_id }}</span> {{ f.pregunta__enunciado|truncatechars:110 }}</td>
+              <td class="whitespace-nowrap">{{ f.eje_nombre }}</td>
+              <td class="text-right tabular-nums">{{ f.registradas }}</td><td class="text-right tabular-nums text-red-700">{{ f.errores }}</td>
+              <td class="text-right tabular-nums">{{ f.sin_responder }}</td>
+              <td class="text-right font-semibold tabular-nums">{{ f.porcentaje|default_if_none:"—" }}{% if f.porcentaje is not None %} %{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      {% endif %}
+    </div>
+    {% if pagina.has_other_pages %}
+      <nav class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 text-sm" aria-label="Paginación">
+        <p class="text-slate-500">Página <span class="font-semibold text-slate-700">{{ pagina.number }}</span> de {{ pagina.paginator.num_pages }} · {{ pagina.paginator.count }} registro{{ pagina.paginator.count|pluralize }}</p>
+        <div class="flex gap-1">
+          {% if pagina.has_previous %}<a class="btn btn-secundario btn-sm" href="{% querystring page=pagina.previous_page_number %}">Anterior</a>{% endif %}
+          {% if pagina.has_next %}<a class="btn btn-secundario btn-sm" href="{% querystring page=pagina.next_page_number %}">Siguiente</a>{% endif %}
+        </div>
+      </nav>
+    {% else %}
+      <p class="border-t border-slate-100 px-5 py-2 text-xs text-slate-500">{{ pagina.paginator.count }} registro{{ pagina.paginator.count|pluralize }}.</p>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Filtros jerárquicos: al cambiar un nivel se piden al servidor las opciones
+// compatibles de todos los niveles y se limpian los hijos que dejaron de
+// valer. El servidor valida igual al consultar (este código solo ayuda).
+(function () {
+  const formulario = document.getElementById('form-filtros');
+  const url = formulario.dataset.urlOpciones;
+  const avisos = document.getElementById('avisos-filtros');
+  const selects = {anios: 'f-anio', periodos: 'f-periodo', cursos: 'f-curso', ejes: 'f-eje', estudiantes: 'f-estudiante'};
+  const campo = {anios: 'anio', periodos: 'periodo', cursos: 'curso', ejes: 'eje', estudiantes: 'estudiante'};
+  const inputBuscar = document.getElementById('f-buscar');
+  const selectEstudiante = document.getElementById('f-estudiante');
+
+  function normalizar(texto) {
+    return (texto || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+
+  // Guardamos todos los estudiantes disponibles para el alcance actual (año, período, curso)
+  let estudiantesBase = [];
+  function extraerEstudiantesBase() {
+    estudiantesBase = [];
+    for (let i = 0; i < selectEstudiante.options.length; i++) {
+      const opt = selectEstudiante.options[i];
+      if (opt.value && opt.text !== 'Ningún estudiante coincide') {
+        estudiantesBase.push({valor: opt.value, texto: opt.text});
+      }
+    }
+  }
+  extraerEstudiantesBase();
+
+  function renderizarEstudiantes(lista, valorSeleccionado) {
+    selectEstudiante.replaceChildren();
+    if (!lista.length) {
+      selectEstudiante.add(new Option('Ningún estudiante coincide', ''));
+      selectEstudiante.value = '';
+      return;
+    }
+    if (lista.length === 1) {
+      selectEstudiante.add(new Option('Todos', ''));
+      selectEstudiante.add(new Option(lista[0].texto, lista[0].valor, false, true));
+      selectEstudiante.value = lista[0].valor;
+      return;
+    }
+    selectEstudiante.add(new Option('Todos', ''));
+    lista.forEach((o) => {
+      selectEstudiante.add(new Option(o.texto, o.valor, false, o.valor === valorSeleccionado));
+    });
+    selectEstudiante.value = valorSeleccionado || '';
+  }
+
+  function filtrarEstudiantesEnVivo() {
+    const termino = normalizar(inputBuscar.value.trim());
+    if (!termino) {
+      renderizarEstudiantes(estudiantesBase, selectEstudiante.value);
+      return;
+    }
+    const filtrados = estudiantesBase.filter((e) => {
+      return normalizar(e.texto).includes(termino) || normalizar(e.valor).includes(termino);
+    });
+    renderizarEstudiantes(filtrados, selectEstudiante.value);
+  }
+
+  function llenar(nivel, opciones, valor) {
+    if (nivel === 'estudiantes') {
+      estudiantesBase = opciones.slice();
+      const termino = normalizar(inputBuscar.value.trim());
+      if (termino) {
+        filtrarEstudiantesEnVivo();
+      } else {
+        renderizarEstudiantes(opciones, valor);
+      }
+      return;
+    }
+    const select = document.getElementById(selects[nivel]);
+    select.replaceChildren(new Option('Todos', ''));
+    opciones.forEach((o) => select.add(new Option(o.texto, o.valor, false, o.valor === valor)));
+    select.value = valor || '';
+  }
+
+  function mostrarAvisos(lista) {
+    avisos.replaceChildren();
+    if (!lista.length) return;
+    const caja = document.createElement('div');
+    caja.className = 'mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900';
+    caja.textContent = 'Filtros que se limpiaron: ' + lista.join(' ');
+    avisos.append(caja);
+  }
+
+  let pendiente = null;
+  async function recargar(cambioFiltroJerarquico = false) {
+    if (pendiente) pendiente.abort();
+    pendiente = new AbortController();
+    const formData = new FormData(formulario);
+    if (cambioFiltroJerarquico) {
+      formData.delete('q');
+      formData.delete('buscar');
+    }
+    const datos = new URLSearchParams(formData);
+    try {
+      const respuesta = await fetch(`${url}?${datos}`, {headers: {Accept: 'application/json'}, signal: pendiente.signal});
+      if (!respuesta.ok) return;
+      const json = await respuesta.json();
+      Object.keys(selects).forEach((nivel) => llenar(nivel, json.opciones[nivel], json.seleccion[campo[nivel]]));
+      mostrarAvisos(json.avisos);
+    } catch (error) {
+      if (error.name !== 'AbortError') console.error(error);
+    }
+  }
+
+  ['f-anio', 'f-periodo', 'f-curso', 'f-eje'].forEach((id) => {
+    document.getElementById(id).addEventListener('change', () => recargar(true));
+  });
+
+  inputBuscar.addEventListener('input', () => {
+    filtrarEstudiantesEnVivo();
+  });
+
+  if (inputBuscar.value.trim()) {
+    recargar(true);
+  }
+})();
+</script>
+{% endblock %}

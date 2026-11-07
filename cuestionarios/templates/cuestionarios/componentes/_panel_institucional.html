@@ -1,0 +1,36 @@
+{# Mitad izquierda (azul petróleo) de la tarjeta de acceso #}
+<section class="relative flex flex-col justify-between gap-10 overflow-hidden bg-petroleo p-8 text-white sm:p-10">
+  <div class="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/5" aria-hidden="true"></div>
+  <div class="pointer-events-none absolute -bottom-32 -left-16 h-80 w-80 rounded-full bg-petroleo-oscuro/60" aria-hidden="true"></div>
+
+  <div class="relative">
+    <div class="flex items-center gap-3">
+      <span class="flex h-12 w-12 items-center justify-center rounded-md bg-white/15 ring-1 ring-white/25">
+        <span class="material-symbols-outlined icono-relleno" style="font-size:28px" aria-hidden="true">school</span>
+      </span>
+      <div>
+        <p class="text-lg font-bold leading-tight">Uniputumayo</p>
+        <p class="text-xs text-white/70">Institución Universitaria del Putumayo</p>
+      </div>
+    </div>
+
+    <p class="mt-10 text-xs font-semibold uppercase tracking-[0.2em] text-white/70">Evaluación TyT</p>
+    <h1 class="mt-2 text-3xl font-extrabold leading-tight sm:text-4xl">{{ sistema.nombre }}</h1>
+    <p class="mt-4 max-w-md text-sm leading-relaxed text-white/80">
+      Plataforma oficial de entrenamiento y diagnóstico académico para competencias genéricas y específicas.
+    </p>
+
+    <div class="mt-8 flex max-w-md gap-3 rounded-md border border-white/15 bg-white/10 p-4">
+      <span class="material-symbols-outlined icono-relleno text-white/90" aria-hidden="true">verified_user</span>
+      <div>
+        <p class="text-sm font-semibold">Rigor institucional</p>
+        <p class="mt-0.5 text-xs leading-relaxed text-white/75">Preguntas validadas por docentes, intentos y tiempos controlados por cuestionario y resultados trazables.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="relative flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-white/75">
+    <span class="flex items-center gap-1.5"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">schedule</span>{{ sistema.zona_horaria }}</span>
+    <span class="flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-emerald-400 ring-4 ring-emerald-400/20" aria-hidden="true"></span>Servidor activo</span>
+  </div>
+</section>

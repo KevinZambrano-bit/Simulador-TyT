@@ -1,0 +1,68 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}Pregunta #{{ pregunta.pk }}{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with prefijo="#" texto=pregunta.pk %}{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  <div>
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Pregunta #{{ pregunta.pk }}</h1>
+      {% if pregunta.activa %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Activa" %}
+      {% else %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Inactiva" %}{% endif %}
+    </div>
+    <p class="mt-1 text-sm text-slate-500">{{ pregunta.categoria }} · {{ pregunta.get_tipo_display }}</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a class="btn btn-primario" href="{% url 'cuestionarios:pregunta_editar' pregunta.pk %}"><span class="material-symbols-outlined" aria-hidden="true">edit</span> Editar</a>
+    <form method="post" action="{% url 'cuestionarios:pregunta_estado' pregunta.pk %}">
+      {% csrf_token %}
+      {% if pregunta.activa %}
+        <button class="btn btn-secundario"><span class="material-symbols-outlined text-amber-600" aria-hidden="true">pause_circle</span> Desactivar</button>
+      {% else %}
+        <button class="btn btn-secundario"><span class="material-symbols-outlined text-emerald-600" aria-hidden="true">play_circle</span> Activar</button>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<div class="grid gap-6 lg:grid-cols-3">
+  <section class="tarjeta p-6 lg:col-span-2">
+    {% if pregunta.texto_base %}
+      <div class="mb-5 rounded-r-md border-l-4 border-petroleo bg-petroleo-suave/60 p-4 text-sm leading-relaxed text-slate-700">{{ pregunta.texto_base|linebreaksbr }}</div>
+    {% endif %}
+    <p class="text-lg font-medium leading-relaxed text-slate-900">{{ pregunta.enunciado|linebreaksbr }}</p>
+
+    <ul class="mt-5 space-y-2">
+      {% for opcion in pregunta.opciones.all %}
+        <li class="flex items-start gap-3 rounded-md border px-4 py-3 text-sm {% if opcion.es_correcta %}border-emerald-300 bg-emerald-50{% else %}border-slate-200{% endif %}">
+          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold {% if opcion.es_correcta %}bg-emerald-600 text-white{% else %}bg-slate-100 text-slate-600{% endif %}">{{ opcion.letra }}</span>
+          <span class="flex-1 text-slate-800">{{ opcion.texto }}</span>
+          {% if opcion.es_correcta %}<span class="flex items-center gap-1 text-xs font-semibold text-emerald-700"><span class="material-symbols-outlined icono-relleno" style="font-size:18px" aria-hidden="true">check_circle</span> Correcta</span>{% endif %}
+        </li>
+      {% empty %}
+        <li class="text-sm text-slate-500">La pregunta no tiene opciones.</li>
+      {% endfor %}
+    </ul>
+
+    {% if pregunta.retroalimentacion %}
+      <div class="mt-5 flex gap-3 rounded-md border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+        <span class="material-symbols-outlined icono-relleno" aria-hidden="true">lightbulb</span>
+        <p><strong>Retroalimentación:</strong> {{ pregunta.retroalimentacion|linebreaksbr }}</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="tarjeta self-start">
+    <div class="tarjeta-titulo"><h2 class="text-sm font-semibold text-slate-900">Datos</h2></div>
+    <dl class="divide-y divide-slate-100 text-sm">
+      <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Categoría</dt><dd class="text-right text-slate-800">{{ pregunta.categoria }}</dd></div>
+      <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Tipo</dt><dd class="text-slate-800">{{ pregunta.get_tipo_display }}</dd></div>
+      <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Puntaje</dt><dd class="font-semibold text-slate-900">{{ pregunta.puntaje }}</dd></div>
+      <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">En cuestionarios</dt><dd class="text-slate-800">{{ num_cuestionarios }}</dd></div>
+      <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Respuestas</dt><dd class="text-slate-800">{{ num_respuestas }}</dd></div>
+      <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Creada</dt><dd class="text-slate-800">{{ pregunta.fecha_creacion|date:"d/m/Y H:i" }}</dd></div>
+      <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Actualizada</dt><dd class="text-slate-800">{{ pregunta.fecha_actualizacion|date:"d/m/Y H:i" }}</dd></div>
+      <div class="px-5 py-2.5"><dt class="text-slate-500">Hash único (SHA-256)</dt><dd class="mt-1 break-all font-mono text-[11px] text-slate-600">{{ pregunta.hash_unico }}</dd></div>
+    </dl>
+  </section>
+</div>
+{% endblock %}

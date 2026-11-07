@@ -1,0 +1,118 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}Usuarios{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Usuarios" descripcion="Cuentas de administradores, docentes y estudiantes. El código del estudiante es su usuario." %}
+  <a class="btn btn-primario" href="{% url 'cuestionarios:usuario_crear' %}"><span class="material-symbols-outlined" aria-hidden="true">person_add</span> Nuevo usuario</a>
+</div>
+
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Usuarios" valor=num_usuarios icono="group" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Activos" valor=num_activos icono="person_check" color="verde" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Inactivos" valor=num_inactivos icono="person_off" color="gris" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Roles" valor=num_roles icono="admin_panel_settings" color="azul" %}
+</div>
+
+{# Confirmación de desactivar en la misma página (sin alert de JavaScript) #}
+{% if por_desactivar %}
+<div role="alertdialog" aria-labelledby="titulo-confirmar" class="mt-6 flex flex-col gap-4 rounded-md border border-amber-300 bg-amber-50 p-5 sm:flex-row sm:items-center">
+  <span class="material-symbols-outlined icono-relleno text-amber-600" style="font-size:28px" aria-hidden="true">warning</span>
+  <div class="flex-1 text-sm text-amber-900">
+    <p id="titulo-confirmar" class="font-semibold">¿Desactivar la cuenta de {{ por_desactivar.get_full_name|default:por_desactivar.username }} ({{ por_desactivar.username }})?</p>
+    <p class="mt-0.5">No podrá iniciar sesión hasta que se active de nuevo. Sus datos e intentos se conservan.</p>
+  </div>
+  <div class="flex gap-2">
+    <a class="btn btn-secundario" href="{% querystring confirmar=None %}">Cancelar</a>
+    <form method="post" action="{% url 'cuestionarios:usuario_estado' por_desactivar.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{% url 'cuestionarios:usuario_lista' %}{% querystring confirmar=None %}">
+      <button class="btn btn-peligro-solido"><span class="material-symbols-outlined" aria-hidden="true">person_off</span> Sí, desactivar</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<section class="tarjeta mt-6 overflow-hidden">
+  {# Búsqueda y filtros por GET (la URL se puede copiar) #}
+  <form method="get" class="flex flex-col gap-3 border-b border-slate-200 p-4 md:flex-row md:items-end">
+    <div class="flex-1">
+      <label class="etiqueta" for="q">Buscar</label>
+      <div class="relative">
+        <span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true">search</span>
+        <input type="search" id="q" name="q" value="{{ filtros.q }}" placeholder="Código, nombre o correo..." class="campo pl-10">
+      </div>
+    </div>
+    <div class="md:w-44">
+      <label class="etiqueta" for="rol">Rol</label>
+      <select id="rol" name="rol" class="campo">
+        <option value="">Todos</option>
+        {% for grupo in roles %}<option value="{{ grupo.pk }}" {% if filtros.rol == grupo.pk|stringformat:"s" %}selected{% endif %}>{{ grupo.name }}{% if not grupo.rol_sistema.activo %} (inactivo){% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="md:w-40">
+      <label class="etiqueta" for="estado">Estado</label>
+      <select id="estado" name="estado" class="campo">
+        <option value="">Todos</option>
+        <option value="activo" {% if filtros.estado == 'activo' %}selected{% endif %}>Activos</option>
+        <option value="inactivo" {% if filtros.estado == 'inactivo' %}selected{% endif %}>Inactivos</option>
+      </select>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">filter_list</span> Filtrar</button>
+      <a class="btn btn-secundario" href="{% url 'cuestionarios:usuario_lista' %}" title="Quitar filtros" aria-label="Quitar filtros"><span class="material-symbols-outlined" aria-hidden="true">close</span></a>
+    </div>
+  </form>
+
+  <div class="overflow-x-auto">
+    <table class="tabla">
+      <thead><tr><th>Nombre</th><th>Código</th><th>Correo</th><th>Rol</th><th>Estado</th><th class="!text-right">Acciones</th></tr></thead>
+      <tbody>
+        {% for usuario in usuarios %}
+        {% with rol_usuario=usuario|rol %}
+        <tr class="{% if not usuario.is_active %}text-slate-400{% endif %}">
+          <td>
+            <div class="flex items-center gap-3">
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full {% if usuario.is_active %}bg-petroleo-suave text-petroleo{% else %}bg-slate-100 text-slate-400{% endif %} text-xs font-bold">{{ usuario|iniciales }}</span>
+              <span class="font-medium {% if usuario.is_active %}text-slate-800{% endif %}">{{ usuario.get_full_name|default:"(sin nombre)" }}</span>
+              {% if usuario.pk == user.pk %}<span class="text-xs text-slate-400">(usted)</span>{% endif %}
+            </div>
+          </td>
+          <td class="font-mono text-xs">{{ usuario.username }}</td>
+          <td>{{ usuario.email|default:"—" }}</td>
+          <td>
+            {% if not usuario|rol_activo %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto=rol_usuario|add:" (rol inactivo)" %}
+            {% elif rol_usuario == 'Administrador' %}{% include 'cuestionarios/componentes/_badge.html' with color="azul" texto=rol_usuario %}
+            {% elif rol_usuario == 'Estudiante' %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto=rol_usuario %}
+            {% elif rol_usuario == 'Sin rol' %}{% include 'cuestionarios/componentes/_badge.html' with color="rojo" texto="Sin rol" %}
+            {% else %}{% include 'cuestionarios/componentes/_badge.html' with color="ambar" texto=rol_usuario %}{% endif %}
+          </td>
+          <td>
+            {% if usuario.is_active %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Activo" %}
+            {% else %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Inactivo" %}{% endif %}
+          </td>
+          <td class="whitespace-nowrap text-right">
+            <a class="btn-icono" href="{% url 'cuestionarios:usuario_editar' usuario.pk %}" title="Editar" aria-label="Editar {{ usuario.username }}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></a>
+            {% if usuario.pk != user.pk %}
+              {% if usuario.is_active %}
+                <a class="btn-icono hover:!text-red-600" href="{% querystring confirmar=usuario.pk %}" title="Desactivar" aria-label="Desactivar {{ usuario.username }}"><span class="material-symbols-outlined" aria-hidden="true">person_off</span></a>
+              {% else %}
+                <form method="post" action="{% url 'cuestionarios:usuario_estado' usuario.pk %}" class="inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button class="btn-icono hover:!text-emerald-600" title="Activar" aria-label="Activar {{ usuario.username }}"><span class="material-symbols-outlined" aria-hidden="true">person_check</span></button>
+                </form>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% empty %}
+        <tr><td colspan="6">{% include 'cuestionarios/componentes/_vacio.html' with icono="person_search" texto="No se encontraron usuarios con esos filtros." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include 'cuestionarios/componentes/_paginacion.html' %}
+</section>
+{% endblock %}

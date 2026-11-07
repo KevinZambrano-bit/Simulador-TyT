@@ -1,0 +1,51 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}Historial de importaciones{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with texto="Historial" %}{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Historial de importaciones" descripcion="Cada carga de Excel queda registrada con el resultado de todas sus filas." %}
+  <a class="btn btn-primario" href="{% url 'cuestionarios:importar' %}"><span class="material-symbols-outlined" aria-hidden="true">upload</span> Importar preguntas</a>
+</div>
+
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+  {% for fila in por_estado %}
+    {% if fila.estado == 'CONFIRMADA' %}{% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Confirmadas" valor=fila.cantidad icono="task_alt" color="verde" %}
+    {% elif fila.estado == 'PENDIENTE' %}{% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Pendientes" valor=fila.cantidad icono="pending" color="ambar" %}
+    {% elif fila.estado == 'CANCELADA' %}{% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Canceladas" valor=fila.cantidad icono="cancel" color="gris" %}
+    {% else %}{% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Fallidas" valor=fila.cantidad icono="error" color="rojo" %}{% endif %}
+  {% endfor %}
+</div>
+
+<section class="tarjeta mt-6 overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="tabla">
+      <thead>
+        <tr>
+          <th>#</th><th>Fecha</th><th>Archivo</th><th>Cuestionario</th>
+          <th class="!text-right">Filas</th><th class="!text-right">Válidas</th>
+          <th class="!text-right">Duplicadas</th><th class="!text-right">Con error</th><th>Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for importacion in importaciones %}
+        <tr>
+          <td><a class="font-mono text-xs text-slate-500 hover:text-petroleo" href="{% url 'cuestionarios:importacion_detalle' importacion.pk %}">{{ importacion.pk }}</a></td>
+          <td class="whitespace-nowrap text-slate-500">{{ importacion.fecha_importacion|date:"d/m/Y H:i" }}</td>
+          <td><a class="font-medium text-slate-800 hover:text-petroleo" href="{% url 'cuestionarios:importacion_detalle' importacion.pk %}">{{ importacion.nombre_archivo }}</a></td>
+          <td>{{ importacion.cuestionario }}</td>
+          <td class="text-right tabular-nums">{{ importacion.total_filas }}</td>
+          <td class="text-right font-semibold tabular-nums text-emerald-700">{{ importacion.filas_validas }}</td>
+          <td class="text-right font-semibold tabular-nums text-amber-700">{{ importacion.filas_duplicadas }}</td>
+          <td class="text-right font-semibold tabular-nums text-red-700">{{ importacion.filas_con_error }}</td>
+          <td>{% include 'cuestionarios/_estado_importacion.html' %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9">{% include 'cuestionarios/componentes/_vacio.html' with icono="history" texto="Todavía no hay importaciones." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include 'cuestionarios/componentes/_paginacion.html' %}
+</section>
+{% endblock %}

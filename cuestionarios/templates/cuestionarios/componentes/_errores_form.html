@@ -1,0 +1,7 @@
+{# Errores generales de un formulario. Uso: {% include '.../_errores_form.html' with errores=form.non_field_errors %} #}
+{% if errores %}
+<div role="alert" class="mb-4 flex items-start gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+  <span class="material-symbols-outlined icono-relleno mt-px" aria-hidden="true">error</span>
+  <ul class="space-y-1">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}

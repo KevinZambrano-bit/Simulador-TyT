@@ -1,0 +1,13 @@
+{% comment %} Tarjeta de resumen: número grande + etiqueta + ícono.
+   Uso: {% include '.../_tarjeta_resumen.html' with etiqueta="Preguntas" valor=10 icono="quiz" detalle="8 activas" color="verde" %}
+   color: petroleo (por defecto), verde, ambar, rojo, gris, azul {% endcomment %}
+<div class="tarjeta flex items-start justify-between gap-3 p-5">
+  <div class="min-w-0">
+    <p class="etiqueta-seccion">{{ etiqueta }}</p>
+    <p class="mt-2 text-3xl font-bold tracking-tight text-slate-900">{{ valor|default_if_none:"—" }}{% if sufijo and valor is not None %}{{ sufijo }}{% endif %}</p>
+    {% if detalle %}<p class="mt-1 truncate text-xs text-slate-500">{{ detalle }}</p>{% endif %}
+  </div>
+  <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md {% if color == 'verde' %}bg-emerald-50 text-emerald-700{% elif color == 'ambar' %}bg-amber-50 text-amber-700{% elif color == 'rojo' %}bg-red-50 text-red-700{% elif color == 'gris' %}bg-slate-100 text-slate-600{% elif color == 'azul' %}bg-sky-50 text-sky-700{% else %}bg-petroleo-suave text-petroleo{% endif %}">
+    <span class="material-symbols-outlined" style="font-size:24px" aria-hidden="true">{{ icono }}</span>
+  </span>
+</div>

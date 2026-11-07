@@ -1,0 +1,21 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}{% if curso %}Editar curso{% else %}Nuevo curso{% endif %}{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with texto=curso.nombre|default:"Nuevo curso" %}{% endblock %}
+{% block contenido %}
+<div class="mb-6">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo=curso|yesno:"Editar curso,Nuevo curso" descripcion="Un curso pertenece a un período. Un estudiante solo puede estar matriculado en un curso por período." %}
+</div>
+<form method="post" class="tarjeta max-w-2xl" novalidate>
+  {% csrf_token %}
+  <div class="space-y-4 p-6">
+    {% include 'cuestionarios/componentes/_errores_form.html' with errores=form.non_field_errors %}
+    <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.periodo %}</div>
+    <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.nombre %}</div>
+    <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.activo %}</div>
+  </div>
+  <div class="flex gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
+    <button class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar</button>
+    <a class="btn btn-secundario" href="{% if curso %}{% url 'cuestionarios:curso_detalle' curso.pk %}{% else %}{% url 'cuestionarios:periodo_lista' %}{% endif %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,113 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}{{ intento.cuestionario.nombre }}{% endblock %}
+{% block contenido %}
+{% comment %}
+  Examen en un formulario de Django (CSRF + JWT en cookies, sin API desde el
+  navegador). "Guardar" conserva las respuestas; "Finalizar" las guarda y
+  califica. El servidor vuelve a revisar el tiempo en cada envío: el
+  temporizador de la página solo informa y envía al llegar a cero.
+{% endcomment %}
+<form method="post" action="{% url 'cuestionarios:intento_responder' intento.pk %}" id="form-examen" class="mx-auto max-w-5xl">
+  {% csrf_token %}
+
+  <div class="tarjeta sticky top-20 z-10 mb-6 flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <div class="min-w-0">
+      <h1 class="truncate text-lg font-bold text-slate-900">{{ intento.cuestionario.nombre }}</h1>
+      <p class="text-xs text-slate-500">{{ intento.nombre_participante }} ({{ intento.codigo_participante }}) · Intento #{{ intento.numero_intento }} · {{ respondidas }} de {{ respuestas|length }} respondida{{ respuestas|length|pluralize }}</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <span class="flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm font-semibold text-amber-800" role="timer" aria-live="off">
+        <span class="material-symbols-outlined" aria-hidden="true">timer</span>
+        <span id="tiempo-restante" data-segundos="{{ segundos_restantes }}">{{ segundos_restantes|duracion }}</span>
+      </span>
+      <button type="submit" name="accion" value="guardar" class="btn btn-secundario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar</button>
+    </div>
+  </div>
+
+  <div class="space-y-5">
+    {% for respuesta in respuestas %}
+    <section class="tarjeta p-6" aria-labelledby="pregunta-{{ respuesta.pregunta_id }}">
+      <div class="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+        <span class="etiqueta-seccion">Pregunta {{ forloop.counter }} de {{ respuestas|length }}</span>
+        <span class="badge badge-gris">{{ respuesta.puntaje_posible }} pts</span>
+      </div>
+      {% if respuesta.pregunta.texto_base %}
+        <div class="mb-4 rounded-r-md border-l-4 border-petroleo bg-petroleo-suave/60 p-4 text-sm leading-relaxed text-slate-700">{{ respuesta.pregunta.texto_base|linebreaksbr }}</div>
+      {% endif %}
+      <p id="pregunta-{{ respuesta.pregunta_id }}" class="mb-4 font-medium leading-relaxed text-slate-900">{{ respuesta.pregunta.enunciado|linebreaksbr }}</p>
+
+      <fieldset class="space-y-2">
+        <legend class="sr-only">Opciones de la pregunta {{ forloop.counter }}</legend>
+        {% for opcion in respuesta.opciones_ordenadas %}
+          <label class="flex cursor-pointer items-start gap-3 rounded-md border border-slate-200 p-3 hover:bg-slate-50 has-[:checked]:border-petroleo has-[:checked]:bg-petroleo-suave/50">
+            <input type="radio" name="respuesta_{{ respuesta.pregunta_id }}" value="{{ opcion.pk }}" class="mt-0.5 h-4 w-4 border-slate-300 text-petroleo focus:ring-petroleo"
+                   {% if respuesta.opcion_id == opcion.pk %}checked{% endif %}>
+            <span class="text-sm font-semibold text-slate-800">{{ opcion.letra }}.</span>
+            <span class="text-sm text-slate-700">{{ opcion.texto }}</span>
+          </label>
+        {% endfor %}
+        <label class="flex cursor-pointer items-center gap-3 px-3 pt-1 text-xs text-slate-500">
+          <input type="radio" name="respuesta_{{ respuesta.pregunta_id }}" value="" class="h-3.5 w-3.5 border-slate-300 text-slate-400" {% if not respuesta.opcion_id %}checked{% endif %}>
+          Dejar sin responder
+        </label>
+      </fieldset>
+
+      <label class="mt-4 flex w-fit cursor-pointer items-center gap-2 border-t border-slate-100 pt-3 text-sm text-slate-600">
+        <input type="checkbox" name="revision_{{ respuesta.pregunta_id }}" class="casilla" {% if respuesta.marcada_revision %}checked{% endif %}>
+        Marcar para revisión
+      </label>
+    </section>
+    {% empty %}
+      {% include 'cuestionarios/componentes/_vacio.html' with icono="quiz" texto="Este intento no tiene preguntas." %}
+    {% endfor %}
+  </div>
+
+  <div class="tarjeta mt-6 flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+    <p class="text-sm text-slate-600">Al finalizar se califica el intento y ya no podrá cambiar sus respuestas.</p>
+    <div class="flex gap-2">
+      <button type="submit" name="accion" value="guardar" class="btn btn-secundario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar</button>
+      <button type="submit" name="accion" value="finalizar" class="btn btn-peligro-solido" id="boton-finalizar"><span class="material-symbols-outlined" aria-hidden="true">flag</span> Finalizar intento</button>
+    </div>
+  </div>
+  <input type="hidden" name="accion" value="" id="accion-automatica" disabled>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Temporizador informativo. El servidor es el que decide: si el tiempo se
+// acabó, al enviar (o al recargar) el intento queda EXPIRADO y calificado.
+(function () {
+  const reloj = document.getElementById('tiempo-restante');
+  const formulario = document.getElementById('form-examen');
+  let segundos = parseInt(reloj.dataset.segundos, 10) || 0;
+  const mostrar = () => {
+    const h = Math.floor(segundos / 3600), m = Math.floor((segundos % 3600) / 60), s = segundos % 60;
+    reloj.textContent = h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min ${String(s).padStart(2, '0')} s`;
+  };
+  const tic = setInterval(() => {
+    segundos -= 1;
+    if (segundos <= 0) {
+      clearInterval(tic);
+      reloj.textContent = 'Tiempo agotado';
+      const accion = document.getElementById('accion-automatica');
+      accion.disabled = false;
+      accion.value = 'finalizar';
+      formulario.submit();
+      return;
+    }
+    mostrar();
+  }, 1000);
+  // Confirmación en la página, sin alert: el botón pide un segundo clic
+  const finalizar = document.getElementById('boton-finalizar');
+  finalizar.addEventListener('click', (evento) => {
+    if (!finalizar.dataset.confirmado) {
+      evento.preventDefault();
+      finalizar.dataset.confirmado = '1';
+      finalizar.lastChild.textContent = ' Confirmar: finalizar';
+    }
+  });
+})();
+</script>
+{% endblock %}

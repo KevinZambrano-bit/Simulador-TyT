@@ -1,0 +1,91 @@
+{% extends 'cuestionarios/base_auth.html' %}
+{% block titulo %}Iniciar sesión{% endblock %}
+{% block contenido %}
+<div class="grid w-full max-w-5xl overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl md:grid-cols-2">
+  {% include 'cuestionarios/componentes/_panel_institucional.html' %}
+
+  <section class="flex flex-col p-8 sm:p-10">
+    <h2 class="text-2xl font-bold tracking-tight text-slate-900">Iniciar sesión</h2>
+    <p class="mt-1 text-sm text-slate-500">Ingrese con su código de usuario o su correo institucional.</p>
+
+    {% if mostrar_demo %}
+      {# Solo con DEBUG = True. Las contraseñas están en .env, no en la página. #}
+      <div class="mt-6 rounded-md border border-dashed border-petroleo/40 bg-petroleo-suave/60 p-4">
+        <p class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-petroleo">
+          <span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">science</span>
+          Cuentas de demostración
+        </p>
+        {% if cuentas_demo %}
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            {% for cuenta in cuentas_demo %}
+              <button type="button" data-usuario-demo="{{ cuenta.username }}"
+                      class="rounded-md border border-slate-200 bg-white px-3 py-2 text-left text-xs transition hover:border-petroleo hover:shadow-sm">
+                <span class="block font-semibold text-slate-800">{{ cuenta.etiqueta }}</span>
+                <span class="block text-slate-500">{{ cuenta.username }}</span>
+              </button>
+            {% endfor %}
+          </div>
+          <p class="mt-2 text-xs text-slate-500">Al elegir una cuenta se llena el usuario. Las contraseñas están en el archivo <code>.env</code>.</p>
+        {% else %}
+          <p class="mt-2 text-xs text-slate-600">Aún no existen. Ejecute <code class="rounded bg-white px-1">python manage.py crear_roles --demo</code>.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <form method="post" class="mt-6 space-y-4" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      {% include 'cuestionarios/componentes/_errores_form.html' with errores=form.non_field_errors %}
+
+      <div>
+        {% include 'cuestionarios/componentes/_campo.html' with campo=form.username %}
+      </div>
+      <div>
+        <div class="flex items-center justify-between">
+          <label class="etiqueta" for="{{ form.password.id_for_label }}">{{ form.password.label }} <span class="text-red-600" aria-hidden="true">*</span></label>
+          <a href="{% url 'cuestionarios:olvide_clave' %}" class="mb-1 text-xs font-medium text-petroleo hover:underline">¿Olvidaste tu contraseña?</a>
+        </div>
+        <div class="relative">
+          {{ form.password }}
+          <button type="button" id="ver-clave" class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-petroleo" aria-label="Mostrar contraseña" aria-pressed="false">
+            <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
+          </button>
+        </div>
+        {% for error in form.password.errors %}<p class="error-campo"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">error</span>{{ error }}</p>{% endfor %}
+      </div>
+
+      <button type="submit" class="btn btn-primario w-full py-2.5">
+        <span class="material-symbols-outlined" aria-hidden="true">login</span> Iniciar sesión
+      </button>
+    </form>
+
+    <div class="mt-auto flex flex-col gap-1 border-t border-slate-100 pt-6 text-xs text-slate-500 sm:flex-row sm:justify-between">
+      <span>Mesa de ayuda Saber TyT: <a href="mailto:{{ sistema.soporte }}" class="font-medium text-petroleo hover:underline">{{ sistema.soporte }}</a></span>
+      <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:14px" aria-hidden="true">location_on</span>{{ sistema.sede }}</span>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const clave = document.getElementById('{{ form.password.id_for_label }}');
+  clave.classList.add('pr-10');
+  const boton = document.getElementById('ver-clave');
+  boton.addEventListener('click', () => {
+    const visible = clave.type === 'password';
+    clave.type = visible ? 'text' : 'password';
+    boton.querySelector('span').textContent = visible ? 'visibility_off' : 'visibility';
+    boton.setAttribute('aria-label', visible ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    boton.setAttribute('aria-pressed', visible ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-usuario-demo]').forEach((cuenta) => {
+    cuenta.addEventListener('click', () => {
+      document.getElementById('{{ form.username.id_for_label }}').value = cuenta.dataset.usuarioDemo;
+      clave.focus();
+    });
+  });
+})();
+</script>
+{% endblock %}

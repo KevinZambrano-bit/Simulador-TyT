@@ -1,0 +1,48 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}{% if usuario %}Editar {{ usuario.username }}{% else %}Nuevo usuario{% endif %}{% endblock %}
+{% block miga %}{% include 'cuestionarios/componentes/_miga_paso.html' with texto=usuario.username|default:"Nuevo" %}{% endblock %}
+{% block contenido %}
+<div class="mb-6">
+  {% if usuario %}
+    {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Editar usuario" descripcion="Cambie los datos, el rol o el estado de la cuenta." %}
+  {% else %}
+    {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Nuevo usuario" descripcion="Cree una cuenta de docente, estudiante o administrador." %}
+  {% endif %}
+</div>
+
+<form method="post" class="tarjeta max-w-3xl" novalidate>
+  {% csrf_token %}
+  <div class="space-y-6 p-6">
+    {% include 'cuestionarios/componentes/_errores_form.html' with errores=form.non_field_errors %}
+
+    <fieldset>
+      <legend class="etiqueta-seccion mb-3">Datos de la cuenta</legend>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.username %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.rol %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.first_name %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.last_name %}</div>
+        <div class="sm:col-span-2">{% include 'cuestionarios/componentes/_campo.html' with campo=form.email %}</div>
+      </div>
+    </fieldset>
+
+    <fieldset class="border-t border-slate-100 pt-6">
+      <legend class="etiqueta-seccion mb-3">Contraseña</legend>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.clave1 %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.clave2 %}</div>
+      </div>
+    </fieldset>
+
+    <fieldset class="border-t border-slate-100 pt-6">
+      <legend class="etiqueta-seccion mb-3">Estado</legend>
+      {% include 'cuestionarios/componentes/_campo.html' with campo=form.is_active %}
+      <p class="ayuda-campo">Una cuenta inactiva no puede iniciar sesión; sus datos se conservan.</p>
+    </fieldset>
+  </div>
+  <div class="flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
+    <button type="submit" class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar</button>
+    <a class="btn btn-secundario" href="{% url 'cuestionarios:usuario_lista' %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

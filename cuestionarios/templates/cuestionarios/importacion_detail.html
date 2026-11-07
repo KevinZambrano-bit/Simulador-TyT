@@ -1,0 +1,121 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}{% if pendiente %}Vista previa{% else %}Importación #{{ importacion.pk }}{% endif %}{% endblock %}
+{% block miga %}
+  {% url 'cuestionarios:importacion_lista' as url_historial %}
+  {% include 'cuestionarios/componentes/_miga_paso.html' with texto="Historial" url=url_historial %}
+  {% include 'cuestionarios/componentes/_miga_paso.html' with prefijo="#" texto=importacion.pk %}
+{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  <div>
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+        {% if pendiente %}Vista previa de la importación{% else %}Importación #{{ importacion.pk }}{% endif %}
+      </h1>
+      {% include 'cuestionarios/_estado_importacion.html' %}
+    </div>
+    <p class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
+      <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">description</span><strong class="font-medium text-slate-700">{{ importacion.nombre_archivo }}</strong></span>
+      <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">assignment</span>{{ importacion.cuestionario }}</span>
+      <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">schedule</span>{{ importacion.fecha_importacion|date:"d/m/Y H:i" }}</span>
+    </p>
+  </div>
+
+  {% if pendiente %}
+  <div class="flex flex-wrap gap-2">
+    <form method="post" action="{% url 'cuestionarios:importacion_cancelar' importacion.pk %}" class="un-solo-envio">
+      {% csrf_token %}
+      <button class="btn btn-peligro"><span class="material-symbols-outlined" aria-hidden="true">close</span> Cancelar</button>
+    </form>
+    {% if datos_en_sesion %}
+    <form method="post" action="{% url 'cuestionarios:importacion_confirmar' importacion.pk %}" class="un-solo-envio">
+      {% csrf_token %}
+      <button class="btn btn-exito" {% if not importacion.filas_validas and not importacion.filas_duplicadas %}disabled{% endif %}>
+        <span class="material-symbols-outlined" aria-hidden="true">check_circle</span> Confirmar importación
+      </button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if pendiente and not datos_en_sesion %}
+  <div role="alert" class="mb-6 flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+    <span class="material-symbols-outlined icono-relleno" aria-hidden="true">warning</span>
+    <p>Los datos de esta vista previa ya no están en la sesión (se cerró el navegador o expiró). Cancele la importación y cargue el archivo otra vez.</p>
+  </div>
+{% elif pendiente %}
+  <div role="status" class="mb-6 flex items-start gap-3 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+    <span class="material-symbols-outlined icono-relleno" aria-hidden="true">info</span>
+    <p>Al confirmar: las filas <strong>válidas</strong> se crean en el banco y se agregan al cuestionario;
+      las <strong>duplicadas</strong> del banco se agregan al cuestionario si aún no están en él;
+      las filas con <strong>error</strong> no se importan.</p>
+  </div>
+{% endif %}
+
+{# Totales #}
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Filas leídas" valor=importacion.total_filas icono="table_rows" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Válidas" valor=importacion.filas_validas icono="check_circle" color="verde" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Duplicadas" valor=importacion.filas_duplicadas icono="content_copy" color="ambar" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Con error" valor=importacion.filas_con_error icono="error" color="rojo" %}
+</div>
+
+{# Una fila de la tabla por fila del Excel: verde válida, ámbar duplicada, rojo error #}
+<section class="tarjeta mt-6 overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="tabla">
+      <thead><tr><th class="w-24">Fila Excel</th><th>Resultado</th><th>Pregunta</th><th>Mensaje</th></tr></thead>
+      <tbody>
+        {% for fila in filas %}
+        <tr class="border-l-4 {% if fila.resultado == 'VALIDA' %}border-l-emerald-500 bg-emerald-50/40{% elif fila.resultado == 'DUPLICADA' %}border-l-amber-400 bg-amber-50/50{% else %}border-l-red-500 bg-red-50/40{% endif %}">
+          <td>
+            <span class="inline-flex min-w-[2.5rem] justify-center rounded-md px-2 py-1 font-mono text-sm font-bold {% if fila.resultado == 'VALIDA' %}bg-emerald-100 text-emerald-800{% elif fila.resultado == 'DUPLICADA' %}bg-amber-100 text-amber-900{% else %}bg-red-100 text-red-800{% endif %}">{{ fila.fila_excel }}</span>
+          </td>
+          <td>
+            {% if fila.resultado == 'VALIDA' %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Válida" %}
+            {% elif fila.resultado == 'DUPLICADA' %}{% include 'cuestionarios/componentes/_badge.html' with color="ambar" texto="Duplicada" %}
+            {% else %}{% include 'cuestionarios/componentes/_badge.html' with color="rojo" texto="Error" %}{% endif %}
+          </td>
+          <td class="max-w-md">
+            {% if fila.resumen %}
+              {# Vista previa: resumen tomado del Excel (sesión) #}
+              <p class="font-medium text-slate-800">{{ fila.resumen.enunciado|default:"(sin enunciado)"|truncatechars:80 }}</p>
+              <p class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-slate-500">
+                {{ fila.resumen.categoria|default:"(sin categoría)" }}
+                {% if fila.resumen.categoria_nueva %}<span class="badge badge-azul">categoría nueva</span>{% endif %}
+                · {{ fila.resumen.tipo|default:"(sin tipo)" }} · respuesta: {{ fila.resumen.respuesta|default:"—" }}
+              </p>
+            {% elif fila.pregunta %}
+              {# Historial: la pregunta ya está en el banco #}
+              <a class="font-medium text-slate-800 hover:text-petroleo" href="{% url 'cuestionarios:pregunta_detalle' fila.pregunta.pk %}">#{{ fila.pregunta.pk }} {{ fila.pregunta.enunciado|truncatechars:70 }}</a>
+              <p class="mt-0.5 text-xs text-slate-500">{{ fila.pregunta.categoria }} · {{ fila.pregunta.get_tipo_display }}</p>
+            {% else %}
+              <span class="text-slate-400">—</span>
+            {% endif %}
+          </td>
+          <td class="text-xs {% if fila.resultado == 'ERROR' %}text-red-800{% else %}text-slate-600{% endif %}">
+            {{ fila.mensaje|default:"" }}
+            {% if fila.resumen and fila.pregunta %}<a class="font-semibold text-petroleo hover:underline" href="{% url 'cuestionarios:pregunta_detalle' fila.pregunta.pk %}">Ver pregunta</a>{% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4">{% include 'cuestionarios/componentes/_vacio.html' with icono="table_rows" texto="La importación no tiene filas." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Evita el doble clic: al enviar se desactivan los botones de confirmar y
+// cancelar. En el servidor, la vista también revisa que siga PENDIENTE.
+document.querySelectorAll('form.un-solo-envio').forEach((formulario) => {
+  formulario.addEventListener('submit', () => {
+    document.querySelectorAll('form.un-solo-envio button').forEach((boton) => { boton.disabled = true; });
+  });
+});
+</script>
+{% endblock %}

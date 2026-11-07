@@ -1,0 +1,51 @@
+{% extends 'cuestionarios/base.html' %}
+{% block titulo %}Categorías y competencias{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Categorías y competencias" descripcion="Competencias en las que se agrupan las preguntas del banco. No se borran: se activan o desactivan." %}
+  <a class="btn btn-primario" href="{% url 'cuestionarios:categoria_crear' %}"><span class="material-symbols-outlined" aria-hidden="true">add</span> Nueva categoría</a>
+</div>
+
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Categorías" valor=resumen.total icono="category" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Activas" valor=resumen.activas icono="check_circle" color="verde" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Inactivas" valor=resumen.inactivas icono="pause_circle" color="gris" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Preguntas" valor=resumen.preguntas icono="quiz" color="azul" %}
+</div>
+
+<section class="tarjeta mt-6 overflow-hidden">
+  <div class="overflow-x-auto">
+    <table class="tabla">
+      <thead><tr><th>Nombre</th><th>Descripción</th><th class="!text-right">Preguntas</th><th>Estado</th><th class="!text-right">Acciones</th></tr></thead>
+      <tbody>
+        {% for categoria in categorias %}
+        <tr class="{% if not categoria.activa %}text-slate-400{% endif %}">
+          <td class="font-semibold {% if categoria.activa %}text-slate-800{% endif %}">{{ categoria.nombre }}</td>
+          <td>{{ categoria.descripcion|default:"—" }}</td>
+          <td class="text-right">
+            <a class="font-semibold tabular-nums text-petroleo hover:underline" href="{% url 'cuestionarios:pregunta_lista' %}?categoria={{ categoria.pk }}">{{ categoria.num_preguntas }}</a>
+          </td>
+          <td>
+            {% if categoria.activa %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Activa" %}
+            {% else %}{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Inactiva" %}{% endif %}
+          </td>
+          <td class="whitespace-nowrap text-right">
+            <a class="btn-icono" href="{% url 'cuestionarios:categoria_editar' categoria.pk %}" title="Editar" aria-label="Editar {{ categoria.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></a>
+            <form method="post" action="{% url 'cuestionarios:categoria_estado' categoria.pk %}" class="inline">
+              {% csrf_token %}
+              {% if categoria.activa %}
+                <button class="btn-icono hover:!text-amber-600" title="Desactivar" aria-label="Desactivar {{ categoria.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">pause_circle</span></button>
+              {% else %}
+                <button class="btn-icono hover:!text-emerald-600" title="Activar" aria-label="Activar {{ categoria.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">play_circle</span></button>
+              {% endif %}
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">{% include 'cuestionarios/componentes/_vacio.html' with icono="category" texto="No hay categorías registradas." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
