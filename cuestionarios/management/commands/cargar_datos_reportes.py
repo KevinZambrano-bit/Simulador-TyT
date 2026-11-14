@@ -10,6 +10,12 @@ Datos de demostración para el módulo de consultas y reportes:
 - 2 cuestionarios por período, con 2 preguntas de cada eje, e intentos
   FINALIZADOS con aciertos y errores distintos por estudiante y por eje,
   calificados con calificacion.calificar_intento().
+- Dueños (tabla configuraciones_cuestionario): DOC-014 es dueño de los
+  cuestionarios demo si esa cuenta existe (crear_roles --demo); si no, quedan
+  sin dueño y solo los ve el administrador. Además crea el docente demo
+  DOC-090 (grupo "Datos demo") con 2 cuestionarios propios en 2026-1, para
+  mostrar que DOC-014 no puede ver resultados ajenos (403). Nunca cambia el
+  rol de un usuario existente.
 - Casos límite: 2025-2 sin ningún registro (tiene cursos y matrículas, pero
   no cuestionarios), EST-3008 matriculado y sin intentos, y un intento
   EN_CURSO en el cuestionario abierto del período actual (2026-2).
@@ -25,7 +31,8 @@ que con una fecha pasada cambiaría el estado de los cuestionarios reales.
 MARCAS (lo único que --limpiar borra):
 - Cuestionarios: descripción que empieza por "[DEMO]".
 - Preguntas: retroalimentación que empieza por "[DEMO]" (el enunciado no cambia).
-- Estudiantes: grupo de Django "Datos demo".
+- Estudiantes y docente DOC-090: grupo de Django "Datos demo".
+- Configuraciones: se borran en cascada con su cuestionario demo.
 - Períodos: PeriodoAcademico.es_demo = True (sus cursos y matrículas se borran con él).
 
 Idempotente: lo que ya existe se reutiliza y solo se generan intentos en
@@ -43,7 +50,7 @@ from django.db import transaction
 
 from academico.models import Curso, Matricula, PeriodoAcademico
 from cuestionarios.calificacion import calificar_intento
-from cuestionarios.funcionalidades import ESTUDIANTE
+from cuestionarios.funcionalidades import ESTUDIANTE, ROL_DEMO
 from cuestionarios.gestion_cuestionarios import ahora_colombia
 from cuestionarios.models import (
     Categoria, Cuestionario, CuestionarioPregunta, Intento, OpcionRespuesta, Pregunta, RespuestaIntento,
@@ -51,6 +58,7 @@ from cuestionarios.models import (
 from cuestionarios.permisos import asignar_rol, datos_participante
 from cuestionarios.reportes import consultas
 from cuestionarios.utils import LETRAS, calcular_hash_pregunta
+from evaluaciones.acceso import configuracion_de
 
 MARCA = '[DEMO]'
 GRUPO_DEMO = 'Datos demo'
@@ -78,6 +86,10 @@ EN_CURSO = 'EST-3001'          # intento sin terminar en el cuestionario abierto
 # (nombre, días desde el inicio del período, ejercicios de cada eje que usa)
 CUESTIONARIOS = [('Diagnóstico', 21, (1, 2)), ('Simulacro', 75, (3, 4))]
 PREGUNTAS_POR_EJE = 4
+DOCENTE_DUENO = 'DOC-014'            # cuenta de crear_roles --demo (no se crea aquí)
+OTRO_DOCENTE = ('DOC-090', 'Hernán Darío', 'Jojoa Pantoja')
+PERIODO_OTRO_DOCENTE = '2026-1'
+CUESTIONARIOS_OTRO_DOCENTE = [('Taller de refuerzo', 40, (1, 2)), ('Quiz de nivelación', 105, (3, 4))]
 
 
 def es_demo_cuestionario():
@@ -111,7 +123,7 @@ class Command(BaseCommand):
             raise CommandError('No hay categorías activas (ejes temáticos) para crear preguntas.')
 
         self.ahora = ahora_colombia()
-        self.creados = {'períodos': 0, 'cursos': 0, 'estudiantes': 0, 'matrículas': 0, 'preguntas': 0,
+        self.creados = {'períodos': 0, 'cursos': 0, 'estudiantes': 0, 'docentes': 0, 'matrículas': 0, 'preguntas': 0,
                         'cuestionarios': 0, 'intentos': 0}
         try:
             with transaction.atomic():
@@ -120,7 +132,11 @@ class Command(BaseCommand):
                 cursos = self.crear_cursos_y_matriculas(periodos, estudiantes)
                 self.matricular_estudiantes_originales(periodos, cursos, clave)
                 preguntas = self.crear_preguntas()
-                self.crear_cuestionarios(periodos, cursos, preguntas)
+                dueno = User.objects.filter(username__iexact=DOCENTE_DUENO).first()
+                self.crear_cuestionarios(periodos, cursos, preguntas, dueno)
+                otro = self.crear_otro_docente(clave)
+                self.crear_cuestionarios({PERIODO_OTRO_DOCENTE: periodos[PERIODO_OTRO_DOCENTE]}, cursos, preguntas,
+                                         otro, CUESTIONARIOS_OTRO_DOCENTE)
         except ValidationError as error:
             raise CommandError('No se pudieron crear los datos demo: ' + ' '.join(error.messages))
         self.imprimir_resumen()
@@ -265,13 +281,34 @@ class Command(BaseCommand):
 
     # ---------------------------------------------- cuestionarios e intentos
 
-    def crear_cuestionarios(self, periodos, cursos, preguntas):
+    def crear_otro_docente(self, clave):
+        """Docente demo dueño de otros cuestionarios. Si la cuenta ya existe
+        sin la marca demo, no se toca y esos cuestionarios quedan sin dueño."""
+        codigo, nombres, apellidos = OTRO_DOCENTE
+        grupo_demo, _ = Group.objects.get_or_create(name=GRUPO_DEMO)
+        usuario = User.objects.filter(username__iexact=codigo).first()
+        if usuario and not usuario.groups.filter(pk=grupo_demo.pk).exists():
+            self.stdout.write(self.style.WARNING(f'{codigo} ya existe y no es demo: no se usa como dueño.'))
+            return None
+        if usuario is None:
+            usuario = User(username=codigo, first_name=nombres, last_name=apellidos, is_active=True,
+                           email=f'{codigo.lower().replace("-", "")}@demo.sabertyt.edu.co')
+            usuario.set_password(os.getenv('DEMO_CLAVE_DOCENTE') or clave)
+            usuario.save()
+            rol = (Group.objects.filter(name=ROL_DEMO['nombre'], rol_sistema__isnull=False).first())
+            if rol:
+                asignar_rol(usuario, rol)  # solo a la cuenta recién creada
+            usuario.groups.add(grupo_demo)
+            self.creados['docentes'] += 1
+        return usuario
+
+    def crear_cuestionarios(self, periodos, cursos, preguntas, dueno=None, plantillas=CUESTIONARIOS):
         for nombre_periodo, periodo in periodos.items():
             if nombre_periodo == PERIODO_SIN_REGISTROS:
                 continue
             matriculados = [m.estudiante for m in Matricula.objects.filter(periodo=periodo)
                             .select_related('estudiante').order_by('estudiante__username')]
-            for nombre, dias, ejercicios in CUESTIONARIOS:
+            for nombre, dias, ejercicios in plantillas:
                 apertura, cierre, abierto = self.fechas(periodo, nombre, dias)
                 cuestionario = es_demo_cuestionario().filter(nombre=f'{nombre} {nombre_periodo}').first()
                 if cuestionario is None:
@@ -289,6 +326,10 @@ class Command(BaseCommand):
                             CuestionarioPregunta.objects.create(cuestionario=cuestionario, orden=orden,
                                                                 pregunta=preguntas[eje.pk][numero - 1])
                     self.creados['cuestionarios'] += 1
+                configuracion = configuracion_de(cuestionario)
+                if dueno and configuracion.creado_por_id is None:
+                    configuracion.creado_por = dueno
+                    configuracion.save(update_fields=['creado_por'])
                 if not cuestionario.intentos.exists():
                     self.crear_intentos(cuestionario, matriculados, abierto)
                 # En una segunda ejecución manda el cierre guardado, no el recalculado
@@ -387,7 +428,7 @@ class Command(BaseCommand):
             borrados['preguntas'] = preguntas.delete()[0]
             grupo = Group.objects.filter(name=GRUPO_DEMO).first()
             if grupo:
-                borrados['estudiantes'] = User.objects.filter(groups=grupo).delete()[1].get('auth.User', 0)
+                borrados['estudiantes y docente demo'] = User.objects.filter(groups=grupo).delete()[1].get('auth.User', 0)
                 grupo.delete()
             periodos = PeriodoAcademico.objects.filter(es_demo=True)
             borrados['matrículas'] = Matricula.objects.filter(periodo__in=periodos).count()

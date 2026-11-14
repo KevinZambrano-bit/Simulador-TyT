@@ -55,7 +55,7 @@ class ReportesView(ModuloRequeridoMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
-        filtros = leer_filtros(self.request.GET)
+        filtros = leer_filtros(self.request.GET, self.request.user)
         intentos = filtros.intentos()
         respuestas = filtros.respuestas()
         seleccion = filtros.seleccion()
@@ -102,7 +102,7 @@ def reportes_opciones(request):
         return JsonResponse({'detail': 'Inicie sesión.'}, status=401)
     if not tiene_acceso(request.user, 'M12'):
         return JsonResponse({'detail': SIN_PERMISO}, status=403)
-    filtros = leer_filtros(request.GET)
+    filtros = leer_filtros(request.GET, request.user)
     return JsonResponse({'seleccion': filtros.seleccion(), 'opciones': opciones(filtros), 'avisos': filtros.avisos})
 
 
@@ -112,7 +112,7 @@ def reportes_exportar(request, tipo):
     tipo = tipo.upper()
     if tipo not in REPORTES:
         raise Http404('Reporte no encontrado.')
-    contenido, nombre = exportar(tipo, leer_filtros(request.GET))
+    contenido, nombre = exportar(tipo, leer_filtros(request.GET, request.user))
     respuesta = HttpResponse(contenido, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     respuesta['Content-Disposition'] = f'attachment; filename="{nombre}"'
     return respuesta

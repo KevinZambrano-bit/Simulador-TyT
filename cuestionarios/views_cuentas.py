@@ -31,6 +31,8 @@ from django.views.generic import CreateView, FormView, ListView, TemplateView, U
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from evaluaciones import acceso
+
 from . import gestion_cuestionarios as gestion, reglas
 from .autenticacion_jwt import borrar_cookies, emitir_tokens, poner_cookies, revocar_tokens
 from .context_processors import datos_sistema
@@ -194,7 +196,10 @@ class PanelGestionView(PermisoRequeridoMixin, TemplateView):
         contexto['categorias_activas'] = sum(1 for c in categorias if c.activa)
 
         # order_by() quita el orden por defecto, que si no entraría al GROUP BY
-        por_estado = dict(Cuestionario.objects.order_by().values_list('estado').annotate(n=Count('id')))
+        # Un docente solo cuenta sus cuestionarios e importaciones (admin: todos)
+        visibles = acceso.cuestionarios_visibles(self.request.user)
+        importaciones = Importacion.objects.filter(cuestionario__in=visibles)
+        por_estado = dict(visibles.order_by().values_list('estado').annotate(n=Count('id')))
         contexto['cuestionarios_por_estado'] = [
             {'estado': valor, 'nombre': nombre, 'cantidad': por_estado.get(valor, 0)}
             for valor, nombre in Cuestionario.Estado.choices
@@ -203,10 +208,10 @@ class PanelGestionView(PermisoRequeridoMixin, TemplateView):
         disponibles = por_estado.get(Cuestionario.Estado.DISPONIBLE, 0)
         contexto['detalle_cuestionarios'] = f'{disponibles} disponible{"s" if disponibles != 1 else ""}'
 
-        contexto['num_importaciones'] = Importacion.objects.count()
-        contexto['importaciones_pendientes'] = Importacion.objects.filter(
+        contexto['num_importaciones'] = importaciones.count()
+        contexto['importaciones_pendientes'] = importaciones.filter(
             estado=Importacion.Estado.PENDIENTE).count()
-        contexto['recientes'] = Importacion.objects.select_related('cuestionario').order_by(
+        contexto['recientes'] = importaciones.select_related('cuestionario').order_by(
             '-fecha_importacion', '-id')[:5]
 
         contexto['num_usuarios'] = User.objects.count()

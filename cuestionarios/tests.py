@@ -38,6 +38,7 @@ from .models import (
 )
 from seguridad.models import RolSistema
 from academico.models import Curso, Matricula, PeriodoAcademico
+from evaluaciones.models import ConfiguracionCuestionario
 from .management.commands.cargar_datos_reportes import GRUPO_DEMO, MARCA as MARCA_DEMO
 from .reportes import consultas
 from .reportes.filtros import leer_filtros
@@ -63,6 +64,15 @@ def crear_usuario(username, rol=None, activo=True, email=None, superusuario=Fals
     if rol:
         asignar_rol(usuario, rol)
     return usuario
+
+
+def asignar_dueno(cuestionario, usuario):
+    """Regla de propiedad: el docente solo gestiona y consulta SUS
+    cuestionarios. Las pruebas que actúan como docente lo hacen dueño."""
+    configuracion, _ = ConfiguracionCuestionario.objects.get_or_create(cuestionario=cuestionario)
+    configuracion.creado_por = usuario
+    configuracion.save()
+    return configuracion
 
 
 def entrar_jwt(cliente, usuario):
@@ -359,6 +369,7 @@ class ImportacionTestCase(ConDocenteMixin, TestCase):
         cls.cuestionario = Cuestionario.objects.create(
             nombre='Simulacro', fecha_apertura=datetime(2026, 1, 1, 8, 0),
             fecha_cierre=datetime(2026, 12, 31, 18, 0), tiempo_limite_minutos=60)
+        asignar_dueno(cls.cuestionario, cls.docente)
         # Pregunta que ya está en el banco y en el cuestionario (orden 1)
         cls.en_banco = cls.crear_en_banco('El promedio de 4, 6, 8 y 10 es:', ['6', '7', '8', '9'])
         CuestionarioPregunta.objects.create(cuestionario=cls.cuestionario, pregunta=cls.en_banco, orden=1)
@@ -1565,6 +1576,7 @@ class FlujoEstudianteTests(PantallasTestCase):
         intento = gestion.iniciar_intento(self.cuestionario, self.estudiante)
         # Rol que presenta evaluaciones Y consulta resultados: puede ver, no responder
         mixto = crear_usuario('MIX-1', crear_rol('Mixto', ['presentar_evaluaciones', 'consultar_resultados']))
+        asignar_dueno(self.cuestionario, mixto)
         cliente = self.api(mixto)
         self.assertEqual(cliente.get(f'/api/intentos/{intento.pk}/').status_code, 200)
         respuesta = cliente.post(f'/api/intentos/{intento.pk}/responder/',
@@ -2437,3 +2449,176 @@ class FiltroEstudianteBusquedaTests(ReportesPantallaTestCase):
         # El enlace al Excel también incluye q=pedro
         self.assertContains(respuesta, 'q=pedro')
 
+
+# ======================== Fase A: dueño del cuestionario y configuración
+
+class PropiedadCuestionariosTests(PantallasTestCase):
+    """Un docente solo ve, edita y consulta resultados de SUS cuestionarios;
+    el administrador ve todos. Aplica a pantallas, API, importación y
+    reportes."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.otro_docente = crear_usuario('DOC-901', cls.rol_docente, first_name='Otro', last_name='Docente')
+        asignar_dueno(cls.cuestionario, cls.docente)
+        ahora = gestion.ahora_colombia()
+        cls.ajeno = Cuestionario.objects.create(
+            nombre='Cuestionario ajeno', estado='BORRADOR', fecha_apertura=ahora + timedelta(days=1),
+            fecha_cierre=ahora + timedelta(days=3), tiempo_limite_minutos=30)
+        asignar_dueno(cls.ajeno, cls.otro_docente)
+
+    def datos_formulario(self, **extra):
+        ahora = gestion.ahora_colombia()
+        return {
+            'nombre': 'Nuevo simulacro', 'descripcion': '',
+            'fecha_apertura': (ahora + timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'),
+            'fecha_cierre': (ahora + timedelta(days=5)).strftime('%Y-%m-%dT%H:%M'),
+            'tiempo_limite_minutos': 45, 'intentos_permitidos': 1,
+            'calificacion_maxima': '5.00', 'calificacion_aprobacion': '3.00',
+            'config-eje': self.categoria.pk, 'config-tematica': 'Inferencias', 'config-mostrar_resultado': 'on',
+            **extra,
+        }
+
+    def test_crear_guarda_dueno_configuracion_y_clave_con_hash(self):
+        self.como(self.docente)
+        respuesta = self.client.post(reverse('cuestionarios:cuestionario_crear'),
+                                     self.datos_formulario(**{'config-clave': 'Clave-2026'}))
+        nuevo = Cuestionario.objects.get(nombre='Nuevo simulacro')
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(nuevo.estado, 'BORRADOR')
+        configuracion = nuevo.configuracion
+        self.assertEqual(configuracion.creado_por, self.docente)
+        self.assertEqual(configuracion.eje, self.categoria)
+        self.assertEqual(configuracion.tematica, 'Inferencias')
+        self.assertNotEqual(configuracion.clave_acceso, 'Clave-2026')       # nunca en texto plano
+        self.assertTrue(configuracion.clave_acceso.startswith(('pbkdf2_', 'argon2', 'bcrypt')))
+        self.assertTrue(configuracion.clave_correcta('Clave-2026'))
+        self.assertFalse(configuracion.clave_correcta('otra'))
+
+    def test_clave_corta_se_rechaza_con_mensaje_visible(self):
+        self.como(self.docente)
+        respuesta = self.client.post(reverse('cuestionarios:cuestionario_crear'),
+                                     self.datos_formulario(**{'config-clave': 'ab'}))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'al menos 4 caracteres')
+        self.assertFalse(Cuestionario.objects.filter(nombre='Nuevo simulacro').exists())
+
+    def test_editar_conserva_o_quita_la_clave(self):
+        configuracion = self.cuestionario.configuracion
+        configuracion.poner_clave('Clave-2026')
+        configuracion.save()
+        self.como(self.docente)
+        url = reverse('cuestionarios:cuestionario_editar', args=[self.cuestionario.pk])
+        datos = self.datos_formulario(nombre=self.cuestionario.nombre)
+        self.client.post(url, datos)
+        configuracion.refresh_from_db()
+        self.assertTrue(configuracion.clave_correcta('Clave-2026'))   # vacía = se conserva
+        self.client.post(url, {**datos, 'config-quitar_clave': 'on'})
+        configuracion.refresh_from_db()
+        self.assertFalse(configuracion.tiene_clave)
+
+    def test_docente_solo_ve_sus_cuestionarios_en_la_lista(self):
+        self.como(self.docente)
+        nombres = [c.nombre for c in self.client.get(reverse('cuestionarios:cuestionario_lista')).context['cuestionarios']]
+        self.assertIn(self.cuestionario.nombre, nombres)
+        self.assertNotIn(self.ajeno.nombre, nombres)
+
+    def test_administrador_ve_todos_con_su_dueno(self):
+        self.como(self.admin)
+        respuesta = self.client.get(reverse('cuestionarios:cuestionario_lista'))
+        nombres = [c.nombre for c in respuesta.context['cuestionarios']]
+        self.assertIn(self.cuestionario.nombre, nombres)
+        self.assertIn(self.ajeno.nombre, nombres)
+        self.assertContains(respuesta, 'Otro Docente')
+        for nombre in ('cuestionario_preguntas', 'cuestionario_editar'):
+            self.assertEqual(self.estado(nombre, self.ajeno.pk), 200)
+
+    def test_docente_recibe_403_en_cuestionario_ajeno(self):
+        self.como(self.docente)
+        for nombre in ('cuestionario_preguntas', 'cuestionario_editar'):
+            with self.subTest(pantalla=nombre):
+                self.assertEqual(self.estado(nombre, self.ajeno.pk), 403)
+        for nombre in ('cuestionario_activar', 'cuestionario_desactivar'):
+            with self.subTest(accion=nombre):
+                respuesta = self.client.post(reverse(f'cuestionarios:{nombre}', args=[self.ajeno.pk]))
+                self.assertEqual(respuesta.status_code, 403)
+        respuesta = self.client.post(reverse('cuestionarios:cuestionario_agregar', args=[self.ajeno.pk]),
+                                     {'preguntas': [self.p1.pk]})
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertFalse(self.ajeno.items.exists())
+
+    def test_api_docente_no_ve_ni_modifica_cuestionarios_ajenos(self):
+        cliente = self.api(self.docente)
+        nombres = [c['nombre'] for c in cliente.get('/api/cuestionarios/').data['results']]
+        self.assertEqual(nombres, [self.cuestionario.nombre])
+        self.assertEqual(cliente.get(f'/api/cuestionarios/{self.ajeno.pk}/').status_code, 404)
+        self.assertEqual(cliente.patch(f'/api/cuestionarios/{self.ajeno.pk}/', {'nombre': 'X'},
+                                       format='json').status_code, 404)
+        self.assertEqual(cliente.delete(f'/api/cuestionarios/{self.ajeno.pk}/').status_code, 404)
+        self.assertEqual(Cuestionario.objects.get(pk=self.ajeno.pk).nombre, 'Cuestionario ajeno')
+        self.assertEqual(self.api(self.admin).get(f'/api/cuestionarios/{self.ajeno.pk}/').status_code, 200)
+
+    def test_api_crear_deja_dueno_a_quien_lo_crea(self):
+        datos = self.datos_formulario(nombre='Creado por API')
+        respuesta = self.api(self.docente).post('/api/cuestionarios/', datos, format='json')
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        self.assertEqual(Cuestionario.objects.get(nombre='Creado por API').configuracion.creado_por, self.docente)
+
+    def test_resultado_e_intento_ajeno_no_se_consultan(self):
+        intento = gestion.iniciar_intento(self.cuestionario, self.estudiante)
+        gestion.finalizar_intento(intento)
+        # El dueño y el administrador sí; el otro docente no (pantalla y API)
+        self.como(self.docente)
+        self.assertEqual(self.estado('resultado', intento.pk), 200)
+        self.como(self.admin)
+        self.assertEqual(self.estado('resultado', intento.pk), 200)
+        self.como(self.otro_docente)
+        self.assertEqual(self.estado('resultado', intento.pk), 404)
+        self.assertEqual(self.api(self.otro_docente).get(f'/api/intentos/{intento.pk}/').status_code, 404)
+        self.assertEqual(self.api(self.docente).get(f'/api/intentos/{intento.pk}/').status_code, 200)
+
+    def test_reportes_del_docente_solo_con_sus_cuestionarios(self):
+        intento = gestion.iniciar_intento(self.cuestionario, self.estudiante)
+        gestion.finalizar_intento(intento)
+        ahora = gestion.ahora_colombia()
+        Cuestionario.objects.filter(pk=self.ajeno.pk).update(
+            estado='DISPONIBLE', fecha_apertura=ahora - timedelta(days=1))
+        CuestionarioPregunta.objects.create(cuestionario=self.ajeno, pregunta=self.p1, orden=1)
+        otro = crear_usuario('EST-9050', self.rol_estudiante)
+        gestion.finalizar_intento(gestion.iniciar_intento(Cuestionario.objects.get(pk=self.ajeno.pk), otro))
+
+        self.assertEqual(leer_filtros({}, self.docente).intentos().count(), 1)
+        self.assertEqual(leer_filtros({}, self.otro_docente).intentos().count(), 1)
+        self.assertEqual(leer_filtros({}, self.admin).intentos().count(), 2)
+        self.assertEqual(leer_filtros({}).intentos().count(), 2)  # comando: todos
+        self.como(self.docente)
+        respuesta = self.client.get(reverse('cuestionarios:reportes'))
+        self.assertEqual(respuesta.context['indicadores']['total'], 1)
+        hoja = load_workbook(BytesIO(self.client.get(
+            reverse('cuestionarios:reportes_exportar', args=['A'])).content)).active
+        valores = [str(v) for fila in hoja.iter_rows(values_only=True) for v in fila if v is not None]
+        self.assertFalse(any('Cuestionario ajeno' in v for v in valores))
+
+    def test_importacion_solo_hacia_sus_cuestionarios(self):
+        rol = crear_rol('Docente importador', ['gestionar_preguntas', 'importar_preguntas'])
+        importador = crear_usuario('DOC-902', rol)
+        asignar_dueno(self.ajeno, importador)
+        ajena = Importacion.objects.create(cuestionario=self.cuestionario, nombre_archivo='x.xlsx')
+        self.como(importador)
+        formulario = self.client.get(reverse('cuestionarios:importar')).context['form']
+        self.assertEqual(list(formulario.fields['cuestionario'].queryset), [self.ajeno])
+        self.assertEqual(self.estado('importacion_detalle', ajena.pk), 403)
+        self.assertEqual(self.client.post(reverse('cuestionarios:importacion_cancelar', args=[ajena.pk]))
+                         .status_code, 403)
+        self.assertEqual(Importacion.objects.get(pk=ajena.pk).estado, 'PENDIENTE')
+        self.assertNotIn(ajena, self.client.get(reverse('cuestionarios:importacion_lista')).context['importaciones'])
+
+    def test_cuestionario_sin_dueno_solo_lo_ve_el_administrador(self):
+        ahora = gestion.ahora_colombia()
+        huerfano = Cuestionario.objects.create(nombre='Sin dueño', fecha_apertura=ahora + timedelta(days=1),
+                                               fecha_cierre=ahora + timedelta(days=2), tiempo_limite_minutos=30)
+        self.como(self.docente)
+        self.assertEqual(self.estado('cuestionario_preguntas', huerfano.pk), 403)
+        self.como(self.superusuario)
+        self.assertEqual(self.estado('cuestionario_preguntas', huerfano.pk), 200)

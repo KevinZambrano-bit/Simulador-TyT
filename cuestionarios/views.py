@@ -29,6 +29,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from evaluaciones import acceso
+
 from .forms import CategoriaForm, ImportarForm, OpcionFormSet, PreguntaForm
 from .importador import ErrorArchivo, clasificar_filas, confirmar_importacion, contar, crear_plantilla, leer_excel
 from .models import Categoria, Importacion, ImportacionFila, OpcionRespuesta, Pregunta
@@ -332,6 +334,11 @@ def _recortar(mensaje):
     return mensaje
 
 
+def _importaciones_visibles(usuario):
+    """Importaciones hacia los cuestionarios del usuario (admin: todas)."""
+    return Importacion.objects.filter(cuestionario__in=acceso.cuestionarios_visibles(usuario))
+
+
 @modulo_requerido('M09')
 def importar(request):
     """Paso 1: subir el archivo y elegir el cuestionario.
@@ -340,7 +347,7 @@ def importar(request):
     ImportacionFila por fila, guarda el contenido en la sesión y lleva a la
     vista previa. Todavía no se crea ninguna pregunta.
     """
-    form = ImportarForm(request.POST or None, request.FILES or None)
+    form = ImportarForm(request.POST or None, request.FILES or None, usuario=request.user)
     if request.method == 'POST' and form.is_valid():
         archivo = form.cleaned_data['archivo']
         try:
@@ -393,11 +400,12 @@ class ImportacionListView(ModuloRequeridoMixin, ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        return Importacion.objects.select_related('cuestionario').order_by('-fecha_importacion', '-id')
+        return (_importaciones_visibles(self.request.user).select_related('cuestionario')
+                .order_by('-fecha_importacion', '-id'))
 
     def get_context_data(self, **kwargs):
         contexto = super().get_context_data(**kwargs)
-        por_estado = dict(Importacion.objects.order_by().values_list('estado').annotate(n=Count('id')))
+        por_estado = dict(_importaciones_visibles(self.request.user).order_by().values_list('estado').annotate(n=Count('id')))
         contexto['por_estado'] = [
             {'estado': valor, 'nombre': nombre, 'cantidad': por_estado.get(valor, 0)}
             for valor, nombre in Importacion.Estado.choices
@@ -411,6 +419,11 @@ class ImportacionDetailView(ModuloRequeridoMixin, DetailView):
     model = Importacion
     template_name = 'cuestionarios/importacion_detail.html'
     context_object_name = 'importacion'
+
+    def get_object(self, queryset=None):
+        importacion = super().get_object(queryset)
+        acceso.exigir_dueno(self.request.user, importacion.cuestionario)
+        return importacion
 
     def get_queryset(self):
         return Importacion.objects.select_related('cuestionario')
@@ -442,6 +455,7 @@ def importacion_confirmar(request, pk):
             # dos "Confirmar" al tiempo (doble clic), el segundo espera y
             # luego ve que ya no está PENDIENTE.
             importacion = get_object_or_404(Importacion.objects.select_for_update(), pk=pk)
+            acceso.exigir_dueno(request.user, importacion.cuestionario)
             if importacion.estado != Importacion.Estado.PENDIENTE:
                 messages.warning(request, f'Esta importación ya está {importacion.get_estado_display().lower()}; '
                                           'no se puede confirmar otra vez.')
@@ -473,6 +487,7 @@ def importacion_cancelar(request, pk):
     """Paso 2b: cancelar. No se crea ninguna pregunta."""
     with transaction.atomic():
         importacion = get_object_or_404(Importacion.objects.select_for_update(), pk=pk)
+        acceso.exigir_dueno(request.user, importacion.cuestionario)
         if importacion.estado != Importacion.Estado.PENDIENTE:
             messages.warning(request, f'Esta importación ya está {importacion.get_estado_display().lower()}.')
         else:

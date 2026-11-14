@@ -53,6 +53,8 @@ INSTALLED_APPS = [
     "seguridad",
     # Períodos, cursos y matrículas para los reportes (tablas propias, por migración)
     "academico",
+    # Configuración de cuestionarios (dueño, contraseña, cursos) y dificultad de preguntas
+    "evaluaciones",
 ]
 
 MIDDLEWARE = [

@@ -236,8 +236,12 @@ class ImportarForm(EstiloMixin, forms.Form):
         error_messages={'required': 'Seleccione el cuestionario de destino.'},
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, usuario=None, **kwargs):
         super().__init__(*args, **kwargs)
+        if usuario is not None:
+            # Solo los cuestionarios del docente (el administrador ve todos)
+            from evaluaciones.acceso import cuestionarios_visibles
+            self.fields['cuestionario'].queryset = cuestionarios_visibles(usuario)
         self.fields['cuestionario'].label_from_instance = (
             lambda c: f'{c.nombre} ({c.get_estado_display()})')
 

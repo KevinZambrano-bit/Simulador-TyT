@@ -67,6 +67,9 @@ class Filtros:
     orden: str = 'fecha'
     consulta: str = 'consolidado'
     avisos: list = field(default_factory=list)
+    # Cuestionarios que el usuario puede consultar (None = todos, p. ej. el
+    # comando exportar_reportes). Un docente solo ve los suyos.
+    cuestionarios: object = None
 
     # ------------------------------------------------------ para las consultas
 
@@ -82,13 +85,18 @@ class Filtros:
         """intentos_base() con estos filtros. Con eje: solo intentos que
         tienen respuestas de ese eje."""
         intentos = consultas.filtrar(consultas.intentos_base(), self.como_dict())
+        if self.cuestionarios is not None:
+            intentos = intentos.filter(cuestionario__in=self.cuestionarios)
         if self.eje:
             intentos = intentos.filter(Exists(RespuestaIntento.objects.filter(
                 intento=OuterRef('pk'), pregunta__categoria=self.eje)))
         return intentos
 
     def respuestas(self):
-        return consultas.filtrar(consultas.respuestas_base(), self.como_dict(), prefijo='intento__')
+        respuestas = consultas.filtrar(consultas.respuestas_base(), self.como_dict(), prefijo='intento__')
+        if self.cuestionarios is not None:
+            respuestas = respuestas.filter(intento__cuestionario__in=self.cuestionarios)
+        return respuestas
 
     # ------------------------------------------------------ para mostrar
 
@@ -116,9 +124,14 @@ class Filtros:
         return any([self.anio, self.periodo, self.curso, self.eje, self.estudiante, self.q])
 
 
-def leer_filtros(datos):
-    """datos: request.GET o un dict. Devuelve Filtros validados en orden."""
+def leer_filtros(datos, usuario=None):
+    """datos: request.GET o un dict. Devuelve Filtros validados en orden.
+    Con usuario, los resultados se limitan a los cuestionarios que puede
+    consultar (el docente, los suyos; el administrador, todos)."""
     filtros = Filtros()
+    if usuario is not None:
+        from evaluaciones.acceso import cuestionarios_visibles
+        filtros.cuestionarios = cuestionarios_visibles(usuario)
     avisos = filtros.avisos
 
     texto = str(datos.get('anio') or '').strip()
@@ -200,7 +213,8 @@ def cursos_compatibles(filtros):
 
 def ejes_compatibles(filtros):
     """Categorías con respuestas registradas en los intentos del alcance."""
-    alcance = Filtros(anio=filtros.anio, periodo=filtros.periodo, curso=filtros.curso)
+    alcance = Filtros(anio=filtros.anio, periodo=filtros.periodo, curso=filtros.curso,
+                      cuestionarios=filtros.cuestionarios)
     ids = alcance.respuestas().order_by().values('eje_id').distinct()
     return Categoria.objects.filter(pk__in=ids).order_by('nombre')
 

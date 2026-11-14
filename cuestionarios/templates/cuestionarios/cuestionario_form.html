@@ -65,6 +65,37 @@
         <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form.permitir_revision %}</div>
       </div>
     </fieldset>
+
+    {# Configuración propia (tabla configuraciones_cuestionario): dueño, eje, contraseña, cursos #}
+    <fieldset class="border-t border-slate-100 pt-6">
+      <legend class="etiqueta-seccion mb-1">Configuración y acceso</legend>
+      <p class="mb-3 text-xs text-slate-500">
+        {% if form_config.instance.creado_por %}Dueño: <strong>{{ form_config.instance.creado_por.get_full_name|default:form_config.instance.creado_por.username }}</strong>.{% else %}El dueño será quien lo cree.{% endif %}
+        Solo el dueño y los administradores ven, editan y consultan los resultados de este cuestionario.
+      </p>
+      {% include 'cuestionarios/componentes/_errores_form.html' with errores=form_config.non_field_errors %}
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form_config.eje %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form_config.tematica %}</div>
+        <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form_config.clave %}</div>
+        <div class="space-y-3 pt-6">
+          {% if form_config.quitar_clave %}<div>{% include 'cuestionarios/componentes/_campo.html' with campo=form_config.quitar_clave %}</div>{% endif %}
+          <div>{% include 'cuestionarios/componentes/_campo.html' with campo=form_config.mostrar_resultado %}</div>
+        </div>
+      </div>
+      <div class="mt-4">
+        <p class="etiqueta">{{ form_config.cursos.label }}</p>
+        {% if form_config.cursos.field.queryset.exists %}
+          <div class="grid max-h-48 gap-1 overflow-y-auto rounded-md border border-slate-200 p-2 sm:grid-cols-2">
+            {% for opcion in form_config.cursos %}<label class="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50">{{ opcion.tag }} {{ opcion.choice_label }}</label>{% endfor %}
+          </div>
+        {% else %}
+          <p class="text-sm text-slate-500">No hay cursos activos (se crean en Períodos y cursos).</p>
+        {% endif %}
+        <p class="ayuda-campo">{{ form_config.cursos.help_text }}</p>
+        {% for error in form_config.cursos.errors %}<p class="error-campo">{{ error }}</p>{% endfor %}
+      </div>
+    </fieldset>
   </div>
   <div class="flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
     <button type="submit" class="btn btn-primario"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar</button>

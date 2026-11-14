@@ -34,6 +34,8 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from evaluaciones import acceso
+
 from . import gestion_cuestionarios as gestion, reglas
 from .autenticacion_jwt import LoginSerializer, RenovarSerializer
 from .forms import CuestionarioForm
@@ -311,6 +313,11 @@ class CuestionarioViewSet(viewsets.GenericViewSet):
     permission_classes = (IsAuthenticated, TieneFuncionalidad)
     queryset = Cuestionario.objects.all()
 
+    def cuestionario(self, pk):
+        """Solo los cuestionarios del usuario (el administrador ve todos);
+        uno ajeno responde 404, sin revelar que existe."""
+        return get_object_or_404(acceso.cuestionarios_visibles(self.request.user), pk=pk)
+
     def get_funcionalidades(self):
         if self.action == 'iniciar':
             return ['presentar_evaluaciones']
@@ -329,7 +336,7 @@ class CuestionarioViewSet(viewsets.GenericViewSet):
 
     def list(self, request):
         gestion.actualizar_estados()
-        cuestionarios = Cuestionario.objects.order_by('-fecha_apertura', '-id')
+        cuestionarios = acceso.cuestionarios_visibles(request.user).order_by('-fecha_apertura', '-id')
         if request.query_params.get('estado') in Cuestionario.Estado.values:
             cuestionarios = cuestionarios.filter(estado=request.query_params['estado'])
         if request.query_params.get('q'):
@@ -338,13 +345,13 @@ class CuestionarioViewSet(viewsets.GenericViewSet):
         return self.get_paginated_response([datos_cuestionario(c) for c in pagina])
 
     def retrieve(self, request, pk=None):
-        return Response(datos_cuestionario(get_object_or_404(Cuestionario, pk=pk), con_preguntas=True))
+        return Response(datos_cuestionario(self.cuestionario(pk), con_preguntas=True))
 
     def create(self, request):
         return self.guardar(request, None, status.HTTP_201_CREATED)
 
     def update(self, request, pk=None):
-        return self.guardar(request, get_object_or_404(Cuestionario, pk=pk), status.HTTP_200_OK)
+        return self.guardar(request, self.cuestionario(pk), status.HTTP_200_OK)
 
     def partial_update(self, request, pk=None):
         return self.update(request, pk)
@@ -362,12 +369,13 @@ class CuestionarioViewSet(viewsets.GenericViewSet):
         if not form.is_valid():
             return Response(errores_de(form, {}), status=status.HTTP_400_BAD_REQUEST)
         guardado = form.save()
+        acceso.crear_configuracion(guardado, request.user)  # el dueño es quien lo crea
         gestion.actualizar_estados()
         guardado.refresh_from_db()
         return Response(datos_cuestionario(guardado, con_preguntas=True), status=codigo)
 
     def destroy(self, request, pk=None):
-        cuestionario = get_object_or_404(Cuestionario, pk=pk)
+        cuestionario = self.cuestionario(pk)
         if cuestionario.intentos.exists() or cuestionario.importaciones.exists():
             return Response({'detail': 'El cuestionario tiene intentos o importaciones registradas y no se puede '
                                        'borrar. Desactívelo (CERRADO).'}, status=status.HTTP_400_BAD_REQUEST)
@@ -378,7 +386,7 @@ class CuestionarioViewSet(viewsets.GenericViewSet):
     def preguntas(self, request, pk=None):
         """GET: preguntas en orden. POST {"preguntas": [ids]} agrega al final;
         POST {"orden": [ids]} reordena todas."""
-        cuestionario = get_object_or_404(Cuestionario, pk=pk)
+        cuestionario = self.cuestionario(pk)
         if request.method == 'POST':
             if 'orden' in request.data:
                 error = self.regla(gestion.reordenar, cuestionario, request.data.get('orden') or [])
@@ -395,7 +403,7 @@ class CuestionarioViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=['patch', 'delete'], url_path='preguntas/(?P<pregunta_id>[0-9]+)')
     def pregunta(self, request, pk=None, pregunta_id=None):
         """PATCH {"puntaje_personalizado": n|null} o {"mover": "subir"|"bajar"}; DELETE quita."""
-        cuestionario = get_object_or_404(Cuestionario, pk=pk)
+        cuestionario = self.cuestionario(pk)
         if request.method == 'DELETE':
             error = self.regla(gestion.quitar, cuestionario, pregunta_id)
         elif 'mover' in request.data:
@@ -410,13 +418,13 @@ class CuestionarioViewSet(viewsets.GenericViewSet):
 
     @action(detail=True, methods=['post'])
     def activar(self, request, pk=None):
-        cuestionario = get_object_or_404(Cuestionario, pk=pk)
+        cuestionario = self.cuestionario(pk)
         return self.regla(gestion.activar, cuestionario) or Response(datos_cuestionario(cuestionario))
 
     @action(detail=True, methods=['post'])
     def desactivar(self, request, pk=None):
         """{"estado": "CERRADO"} (por defecto) o {"estado": "BORRADOR"}."""
-        cuestionario = get_object_or_404(Cuestionario, pk=pk)
+        cuestionario = self.cuestionario(pk)
         estado = request.data.get('estado', Cuestionario.Estado.CERRADO)
         return self.regla(gestion.desactivar, cuestionario, estado) or Response(datos_cuestionario(cuestionario))
 
@@ -566,7 +574,8 @@ class IntentoViewSet(viewsets.GenericViewSet):
         intento = get_object_or_404(Intento.objects.select_related('cuestionario'), pk=pk)
         usuario = self.request.user
         es_propietario = (intento.codigo_participante == usuario.username)
-        tiene_resultado = tiene_alguna(usuario, ['consultar_resultados']) and not solo_propietario
+        tiene_resultado = (tiene_alguna(usuario, ['consultar_resultados']) and not solo_propietario
+                           and acceso.puede_gestionar(usuario, intento.cuestionario))
         if not (es_propietario or tiene_resultado):
             raise Http404('Intento no encontrado.')
         gestion.verificar_y_expirar(intento)

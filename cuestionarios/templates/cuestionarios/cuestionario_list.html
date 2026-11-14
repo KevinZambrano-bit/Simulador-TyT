@@ -40,7 +40,7 @@
 
   <div class="overflow-x-auto">
     <table class="tabla">
-      <thead><tr><th>Cuestionario</th><th>Estado</th><th>Apertura</th><th>Cierre</th><th class="!text-right">Preguntas</th><th class="!text-right">Puntaje total</th><th class="!text-right">Intentos</th><th class="!text-right">Acciones</th></tr></thead>
+      <thead><tr><th>Cuestionario</th>{% if ve_todos %}<th>Dueño</th>{% endif %}<th>Estado</th><th>Apertura</th><th>Cierre</th><th class="!text-right">Preguntas</th><th class="!text-right">Puntaje total</th><th class="!text-right">Intentos</th><th class="!text-right">Acciones</th></tr></thead>
       <tbody>
         {% for cuestionario in cuestionarios %}
         <tr>
@@ -48,6 +48,7 @@
             <a class="font-semibold text-slate-800 hover:text-petroleo" href="{% url 'cuestionarios:cuestionario_preguntas' cuestionario.pk %}">{{ cuestionario.nombre }}</a>
             <p class="mt-0.5 text-xs text-slate-500">{{ cuestionario.tiempo_limite_minutos }} min · {{ cuestionario.intentos_permitidos }} intento{{ cuestionario.intentos_permitidos|pluralize }} · nota máx. {{ cuestionario.calificacion_maxima }}</p>
           </td>
+          {% if ve_todos %}<td class="text-xs text-slate-600">{{ cuestionario.configuracion.creado_por.get_full_name|default:cuestionario.configuracion.creado_por.username|default:"Sin dueño" }}</td>{% endif %}
           <td>
             {% include 'cuestionarios/componentes/_badge.html' with color=cuestionario.estado|color_estado texto=cuestionario.get_estado_display %}
             <p class="mt-1 text-[11px] {% if cuestionario.disponible %}font-semibold text-emerald-700{% else %}text-slate-500{% endif %}">
@@ -65,7 +66,7 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="8">{% include 'cuestionarios/componentes/_vacio.html' with icono="assignment" texto="No hay cuestionarios con esos filtros." %}</td></tr>
+        <tr><td colspan="9">{% include 'cuestionarios/componentes/_vacio.html' with icono="assignment" texto="No hay cuestionarios con esos filtros." %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
