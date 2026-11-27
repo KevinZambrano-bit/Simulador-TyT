@@ -3366,3 +3366,201 @@ class GuionE2ETests(SeguridadTestCase):
                 datos = [tuple(fila) for fila in hoja.iter_rows(min_row=2, values_only=True)]
                 normalizar = lambda fila: tuple('' if v is None else v for v in fila)
                 self.assertEqual([normalizar(f) for f in datos], [normalizar(f) for f in filas])
+
+
+# ======================== Parcial final: API REST documentada (api_rest.py, api_docs.py)
+
+class ApiParcialTests(PantallasTestCase):
+    """Las seis operaciones, sus códigos 401/403 y la documentación OpenAPI."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        asignar_dueno(cls.cuestionario, cls.docente)
+        cls.otro_docente = crear_usuario('DOC-901', cls.rol_docente)
+        cls.numeros = Categoria.objects.create(nombre='Razonamiento cuantitativo')
+        cls.p3 = Pregunta.objects.create(categoria=cls.numeros, tipo='VERDADERO_FALSO', enunciado='2 + 2 = 4',
+                                         hash_unico=calcular_hash_pregunta('VERDADERO_FALSO', None, '2 + 2 = 4',
+                                                                           ['Verdadero', 'Falso']))
+        OpcionRespuesta.objects.create(pregunta=cls.p3, letra='A', texto='Verdadero', es_correcta=True)
+        OpcionRespuesta.objects.create(pregunta=cls.p3, letra='B', texto='Falso', es_correcta=False)
+
+    def token(self, usuario):
+        respuesta = APIClient().post('/api/token/', {'username': usuario.username, 'password': CLAVE_PRUEBA},
+                                     format='json')
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        cliente = APIClient()
+        cliente.credentials(HTTP_AUTHORIZATION=f'Bearer {respuesta.data["access"]}')
+        return cliente
+
+    # ------------------------------------------------------------ seguridad
+    def test_401_sin_token_en_las_seis_operaciones(self):
+        cliente = APIClient()
+        for metodo, url in [('get', '/api/simulacros/'), ('get', '/api/preguntas/'), ('post', '/api/intentos/'),
+                            ('get', '/api/resultados/'), ('get', '/api/reportes/'),
+                            ('patch', f'/api/preguntas/{self.p1.pk}/')]:
+            with self.subTest(url=url, metodo=metodo):
+                self.assertEqual(getattr(cliente, metodo)(url, {}, format='json').status_code, 401)
+        cliente.credentials(HTTP_AUTHORIZATION='Bearer token-falso')
+        self.assertEqual(cliente.get('/api/simulacros/').status_code, 401)
+
+    def test_403_con_rol_incorrecto(self):
+        estudiante = self.token(self.estudiante)
+        self.assertEqual(estudiante.get('/api/preguntas/').status_code, 403)
+        self.assertEqual(estudiante.patch(f'/api/preguntas/{self.p1.pk}/', {'enunciado': 'X'},
+                                          format='json').status_code, 403)
+        self.assertEqual(estudiante.get('/api/reportes/').status_code, 403)
+        docente = self.token(self.docente)  # no presenta evaluaciones
+        self.assertEqual(docente.post('/api/intentos/', {'cuestionario': self.cuestionario.pk},
+                                      format='json').status_code, 403)
+
+    def test_token_y_refresh_estandar(self):
+        datos = APIClient().post('/api/token/', {'username': self.docente.username, 'password': CLAVE_PRUEBA},
+                                 format='json').data
+        renovado = APIClient().post('/api/token/refresh/', {'refresh': datos['refresh']}, format='json')
+        self.assertEqual(renovado.status_code, 200)
+        self.assertIn('access', renovado.data)
+        self.assertEqual(APIClient().post('/api/token/', {'username': 'DOC-900', 'password': 'mala'},
+                                          format='json').status_code, 401)
+
+    # ------------------------------------------------------------ simulacros
+    def test_simulacros_segun_el_rol(self):
+        ahora = gestion.ahora_colombia()
+        ajeno = Cuestionario.objects.create(nombre='Ajeno', fecha_apertura=ahora, fecha_cierre=ahora + timedelta(days=1),
+                                            tiempo_limite_minutos=30)
+        asignar_dueno(ajeno, self.otro_docente)
+        estudiante = self.token(self.estudiante).get('/api/simulacros/').data
+        self.assertEqual([c['nombre'] for c in estudiante['results']], [self.cuestionario.nombre])
+        self.assertEqual(estudiante['results'][0]['intentos_restantes'], 2)
+        self.assertEqual(estudiante['results'][0]['num_preguntas'], 2)
+        docente = self.token(self.docente).get('/api/simulacros/').data
+        self.assertEqual([c['nombre'] for c in docente['results']], [self.cuestionario.nombre])
+        self.assertEqual(docente['results'][0]['dueno'], self.docente.username)
+        admin = self.token(self.admin).get('/api/simulacros/').data
+        self.assertEqual(admin['count'], 2)
+
+    # ------------------------------------------------------------ preguntas
+    def test_preguntas_con_filtros_y_paginacion(self):
+        cliente = self.token(self.docente)
+        todas = cliente.get('/api/preguntas/').data
+        self.assertEqual(todas['count'], 3)
+        self.assertIn('es_correcta', todas['results'][0]['opciones'][0])
+        por_eje = cliente.get('/api/preguntas/', {'eje': self.numeros.pk}).data
+        self.assertEqual([p['id'] for p in por_eje['results']], [self.p3.pk])
+        por_tipo = cliente.get('/api/preguntas/', {'tipo': 'MULTIPLE'}).data
+        self.assertEqual(por_tipo['count'], 2)
+        busqueda = cliente.get('/api/preguntas/', {'q': 'conclusión'}).data
+        self.assertEqual([p['id'] for p in busqueda['results']], [self.p2.pk])
+        self.assertEqual(cliente.get(f'/api/preguntas/{self.p1.pk}/').data['enunciado'], self.p1.enunciado)
+        self.assertEqual(cliente.get('/api/preguntas/999999/').status_code, 404)
+
+    def test_patch_cambia_la_pregunta_y_recalcula_el_hash(self):
+        cliente = self.token(self.docente)
+        hash_antes = self.p1.hash_unico
+        respuesta = cliente.patch(f'/api/preguntas/{self.p1.pk}/', {
+            'enunciado': '¿Cuál es la idea central?', 'dificultad': 'ALTA',
+            'opciones': ['La correcta', 'Otra', 'Una tercera'], 'respuesta_correcta': 'C'}, format='json')
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.p1.refresh_from_db()
+        self.assertEqual(self.p1.enunciado, '¿Cuál es la idea central?')
+        self.assertNotEqual(self.p1.hash_unico, hash_antes)
+        self.assertEqual(self.p1.hash_unico, calcular_hash_pregunta(
+            'MULTIPLE', None, '¿Cuál es la idea central?', ['La correcta', 'Otra', 'Una tercera']))
+        self.assertEqual(list(self.p1.opciones.order_by('letra').values_list('letra', 'es_correcta')),
+                         [('A', False), ('B', False), ('C', True)])
+        self.assertEqual(DetallePregunta.de(self.p1), 'ALTA')
+        self.assertEqual(respuesta.data['dificultad'], 'ALTA')
+
+    def test_patch_respeta_las_validaciones(self):
+        cliente = self.token(self.docente)
+        url = f'/api/preguntas/{self.p3.pk}/'
+        self.assertIn('enunciado', cliente.patch(url, {'enunciado': '   '}, format='json').data)
+        vf_con_c = cliente.patch(url, {'opciones': ['Verdadero', 'Falso', 'Tal vez']}, format='json')
+        self.assertEqual(vf_con_c.status_code, 400)
+        self.assertIn('R06', ' '.join(vf_con_c.data['opciones']))
+        self.assertEqual(cliente.patch(url, {'puntaje': '0'}, format='json').status_code, 400)
+        duplicada = cliente.patch(f'/api/preguntas/{self.p2.pk}/', {
+            'enunciado': self.p1.enunciado, 'opciones': ['La correcta', 'Otra']}, format='json')
+        self.assertEqual(duplicada.status_code, 400)
+        self.assertIn('Ya existe una pregunta igual', duplicada.data['detail'])
+        self.assertNotIn('<a', duplicada.data['detail'])
+        self.p3.refresh_from_db()
+        self.assertEqual(self.p3.enunciado, '2 + 2 = 4')
+
+    def test_patch_no_rompe_respuestas_historicas(self):
+        gestion.finalizar_intento(gestion.iniciar_intento(self.cuestionario, self.estudiante))
+        cliente = self.token(self.docente)
+        url = f'/api/preguntas/{self.p1.pk}/'
+        for cambio in ({'respuesta_correcta': 'B'}, {'opciones': ['Otra cosa', 'Otra']}, {'tipo': 'VERDADERO_FALSO'}):
+            with self.subTest(cambio=cambio):
+                self.assertEqual(cliente.patch(url, cambio, format='json').status_code, 409)
+        self.assertEqual(cliente.patch(url, {'retroalimentacion': 'Lea el primer párrafo.'},
+                                       format='json').status_code, 200)
+
+    # ------------------------------------------------------------ intentos
+    def test_post_intento_crea_y_valida(self):
+        cliente = self.token(self.estudiante)
+        respuesta = cliente.post('/api/intentos/', {'cuestionario': self.cuestionario.pk}, format='json')
+        self.assertEqual(respuesta.status_code, 201)
+        self.assertEqual(respuesta.data['estado'], 'EN_CURSO')
+        self.assertEqual(len(respuesta.data['respuestas']), 2)
+        self.assertNotIn('es_correcta', respuesta.data['respuestas'][0]['opciones'][0])
+        self.assertEqual(cliente.post('/api/intentos/', {}, format='json').status_code, 400)
+        self.assertEqual(cliente.post('/api/intentos/', {'cuestionario': 999999}, format='json').status_code, 404)
+
+    # ------------------------------------------------------------ resultados
+    def test_resultados_segun_el_rol(self):
+        mio = gestion.finalizar_intento(gestion.iniciar_intento(self.cuestionario, self.estudiante))
+        gestion.iniciar_intento(self.cuestionario, self.superusuario)   # en curso: no aparece
+        otro = crear_usuario('EST-9070', self.rol_estudiante)
+        gestion.finalizar_intento(gestion.iniciar_intento(self.cuestionario, otro))
+        propios = self.token(self.estudiante).get('/api/resultados/').data
+        self.assertEqual([r['id'] for r in propios['results']], [mio.pk])
+        self.assertEqual(propios['results'][0]['nota_5'], consultas.nota_5(mio.calificacion, Decimal('5.00')))
+        self.assertEqual(self.token(self.docente).get('/api/resultados/').data['count'], 2)
+        self.assertEqual(self.token(self.otro_docente).get('/api/resultados/').data['count'], 0)
+        self.assertEqual(self.token(self.admin).get('/api/resultados/', {'estudiante': 'EST-9070'}).data['count'], 1)
+        ConfiguracionCuestionario.objects.filter(cuestionario=self.cuestionario).update(mostrar_resultado=False)
+        oculto = self.token(self.estudiante).get('/api/resultados/').data['results'][0]
+        self.assertIsNone(oculto['calificacion'])
+        self.assertIn('se publicará más adelante', oculto['mensaje'])
+
+    # ------------------------------------------------------------ reportes
+    def test_reportes_con_filtros(self):
+        periodo = PeriodoAcademico.objects.create(anio=2026, nombre='2026-X', fecha_inicio=date(2026, 1, 1),
+                                                  fecha_fin=date(2026, 12, 31))
+        curso = Curso.objects.create(periodo=periodo, nombre='Sexto A')
+        Matricula.objects.create(curso=curso, estudiante=self.estudiante)
+        gestion.finalizar_intento(gestion.iniciar_intento(self.cuestionario, self.estudiante))
+        cliente = self.token(self.docente)
+        respuesta = cliente.get('/api/reportes/', {'anio': 2026, 'curso': curso.pk, 'consulta': 'cursos'})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.data['filtros']['curso'], str(curso.pk))
+        self.assertEqual(respuesta.data['indicadores']['terminados'], 1)
+        self.assertEqual(respuesta.data['results'][0]['curso_nombre'], 'Sexto A')
+        por_eje = cliente.get('/api/reportes/', {'eje': self.categoria.pk, 'consulta': 'ejes'}).data
+        self.assertEqual(por_eje['results'][0]['eje_nombre'], 'Lectura crítica')
+        self.assertIsNotNone(por_eje['indicadores_eje'])
+        avisos = cliente.get('/api/reportes/', {'anio': '1900', 'curso': '999999'}).data['avisos']
+        self.assertEqual(len(avisos), 2)
+        self.assertEqual(self.token(self.otro_docente).get('/api/reportes/').data['indicadores']['total'], 0)
+
+    # ------------------------------------------------------------ OpenAPI
+    def test_schema_swagger_y_redoc(self):
+        cliente = APIClient()
+        esquema = cliente.get('/api/schema/', {'format': 'json'})
+        self.assertEqual(esquema.status_code, 200)
+        rutas = esquema.json()['paths']
+        for ruta in ('/api/simulacros/', '/api/preguntas/', '/api/preguntas/{id}/', '/api/intentos/',
+                     '/api/resultados/', '/api/reportes/', '/api/token/', '/api/token/refresh/'):
+            self.assertIn(ruta, rutas)
+        self.assertIn('patch', rutas['/api/preguntas/{id}/'])
+        self.assertEqual(esquema.json()['components']['securitySchemes']['jwtAuth']['scheme'], 'bearer')
+        for url in ('/api/docs/', '/api/redoc/'):
+            self.assertEqual(cliente.get(url).status_code, 200)
+
+    def test_spectacular_valida_sin_warnings(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as carpeta:
+            call_command('spectacular', '--validate', '--fail-on-warn', '--file', str(Path(carpeta) / 'schema.yml'),
+                         stdout=StringIO(), stderr=StringIO())

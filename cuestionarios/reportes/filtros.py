@@ -195,6 +195,28 @@ def leer_filtros(datos, usuario=None):
     return filtros
 
 
+# ------------------------------------------------------------- consultas
+
+def filas_de_consulta(filtros):
+    """Filas de la consulta elegida (filtros.consulta). La usan la pantalla
+    de reportes y GET /api/reportes/. El historial exige un estudiante."""
+    intentos, respuestas = filtros.intentos(), filtros.respuestas()
+    consulta = filtros.consulta
+    if consulta == 'consolidado':
+        return consultas.consolidado(intentos, filtros.orden)
+    if consulta == 'periodos':
+        return consultas.por_periodo(intentos)
+    if consulta == 'cursos':
+        return consultas.por_curso(intentos)
+    if consulta == 'ejes':
+        return consultas.aciertos_por_eje(respuestas)
+    if consulta == 'estudiantes':
+        return consultas.por_estudiante(intentos, filtros.orden)
+    if consulta == 'historial':
+        return consultas.historial(intentos) if filtros.estudiante else []
+    return consultas.preguntas_dificiles(respuestas)
+
+
 # ------------------------------------------------------------- opciones
 
 def periodos_compatibles(filtros):

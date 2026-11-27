@@ -214,83 +214,93 @@ class PreguntaGuardarMixin(ModuloRequeridoMixin):
         return self.mostrar_errores(form, formset)
 
     def form_valid(self, form):
-        datos = form.cleaned_data
-        formset = self.get_formset(tipo=datos['tipo'])
-        if not formset.is_valid():
+        formset = self.get_formset(tipo=form.cleaned_data['tipo'])
+        pregunta = guardar_pregunta(form, formset, self.object)
+        if pregunta is None:
             return self.mostrar_errores(form, formset)
-
-        # Duplicados: el hash se calcula con los textos ya normalizados
-        hash_unico = calcular_hash_pregunta(
-            datos['tipo'], datos['texto_base'], datos['enunciado'], formset.textos_opciones
-        )
-        repetida = Pregunta.objects.filter(hash_unico=hash_unico)
-        if self.object and self.object.pk:
-            repetida = repetida.exclude(pk=self.object.pk)  # no compararse consigo misma
-        repetida = repetida.first()
-        if repetida:
-            form.add_error(None, format_html(
-                'Ya existe una pregunta igual: <a href="{}" class="font-semibold underline">pregunta #{}</a>.',
-                reverse('cuestionarios:pregunta_detalle', args=[repetida.pk]), repetida.pk,
-            ))
-            return self.mostrar_errores(form, formset)
-
-        try:
-            self.object = self.guardar(form, formset, hash_unico)
-        except ProtectedError:
-            form.add_error(None, 'No se puede quitar una opción que ya fue respondida en un intento. '
-                                 'Desactive la pregunta y cree una nueva.')
-            return self.mostrar_errores(form, formset)
-        except (IntegrityError, OperationalError) as error:
-            # Lo que la base rechace (CHECK, trigger, índice único) se muestra
-            # como mensaje del formulario y no como pantalla de error.
-            form.add_error(None, f'La base de datos rechazó la pregunta: {mensaje_error_bd(error)}')
-            return self.mostrar_errores(form, formset)
-
+        self.object = pregunta
         messages.success(self.request, self.mensaje_exito)
         return redirect('cuestionarios:pregunta_detalle', pk=self.object.pk)
 
-    @transaction.atomic
-    def guardar(self, form, formset, hash_unico):
-        """Guarda la pregunta y sus opciones en una sola transacción: si algo
-        falla, MariaDB deshace todo y no quedan preguntas a medias.
 
-        El orden importa por las reglas de la base:
-          1. Quitar las opciones marcadas, antes de cambiar el tipo (el
-             trigger trg_preguntas_bu no deja pasar a VERDADERO_FALSO una
-             pregunta que todavía tenga C o D).
-          2. Desmarcar todas las opciones. El índice único
-             (pregunta_id, marca_correcta) admite una sola correcta; si se
-             marcara la nueva antes de desmarcar la vieja, habría dos por un
-             instante y la base rechazaría el UPDATE.
-          3. Guardar la pregunta.
-          4. Guardar las opciones, todas como incorrectas.
-          5. Marcar la opción correcta.
-        """
-        pregunta = form.save(commit=False)
-        pregunta.hash_unico = hash_unico
+def guardar_pregunta(form, formset, instancia=None):
+    """Valida el formset y el duplicado y guarda la pregunta con sus opciones.
 
-        if pregunta.pk:
-            for opcion_form in formset.deleted_forms:
-                if opcion_form.instance.pk:
-                    opcion_form.instance.delete()                                 # paso 1
-            OpcionRespuesta.objects.filter(pregunta=pregunta).update(es_correcta=False)  # paso 2
+    La usan las pantallas (crear y editar) y la API (PATCH /api/preguntas/<id>/).
+    Devuelve la pregunta guardada, o None: en ese caso los errores quedan en
+    el formulario (form.non_field_errors) o en el formset.
+    """
+    if not formset.is_valid():
+        return None
+    datos = form.cleaned_data
+    # Duplicados: el hash se calcula con los textos ya normalizados
+    hash_unico = calcular_hash_pregunta(
+        datos['tipo'], datos['texto_base'], datos['enunciado'], formset.textos_opciones
+    )
+    repetida = Pregunta.objects.filter(hash_unico=hash_unico)
+    if instancia and instancia.pk:
+        repetida = repetida.exclude(pk=instancia.pk)  # no compararse consigo misma
+    repetida = repetida.first()
+    if repetida:
+        form.add_error(None, format_html(
+            'Ya existe una pregunta igual: <a href="{}" class="font-semibold underline">pregunta #{}</a>.',
+            reverse('cuestionarios:pregunta_detalle', args=[repetida.pk]), repetida.pk,
+        ))
+        return None
+    try:
+        return _guardar_pregunta_y_opciones(form, formset, hash_unico)
+    except ProtectedError:
+        form.add_error(None, 'No se puede quitar una opción que ya fue respondida en un intento. '
+                             'Desactive la pregunta y cree una nueva.')
+    except (IntegrityError, OperationalError) as error:
+        # Lo que la base rechace (CHECK, trigger, índice único) se muestra
+        # como mensaje del formulario y no como pantalla de error.
+        form.add_error(None, f'La base de datos rechazó la pregunta: {mensaje_error_bd(error)}')
+    return None
 
-        pregunta.save()                                                           # paso 3
 
-        for opcion_form in formset.forms:                                         # paso 4
-            datos = getattr(opcion_form, 'cleaned_data', None)
-            if not datos or datos.get('DELETE'):
-                continue  # fila vacía o quitada
-            opcion = opcion_form.save(commit=False)
-            opcion.pregunta = pregunta
-            opcion.es_correcta = False
-            opcion.save()
+@transaction.atomic
+def _guardar_pregunta_y_opciones(form, formset, hash_unico):
+    """Guarda la pregunta y sus opciones en una sola transacción: si algo
+    falla, MariaDB deshace todo y no quedan preguntas a medias.
 
-        OpcionRespuesta.objects.filter(                                           # paso 5
-            pregunta=pregunta, letra=formset.letra_correcta
-        ).update(es_correcta=True)
-        DetallePregunta.guardar(pregunta, form.cleaned_data.get('dificultad'))  # tabla propia
-        return pregunta
+    El orden importa por las reglas de la base:
+      1. Quitar las opciones marcadas, antes de cambiar el tipo (el
+         trigger trg_preguntas_bu no deja pasar a VERDADERO_FALSO una
+         pregunta que todavía tenga C o D).
+      2. Desmarcar todas las opciones. El índice único
+         (pregunta_id, marca_correcta) admite una sola correcta; si se
+         marcara la nueva antes de desmarcar la vieja, habría dos por un
+         instante y la base rechazaría el UPDATE.
+      3. Guardar la pregunta.
+      4. Guardar las opciones, todas como incorrectas.
+      5. Marcar la opción correcta.
+    """
+    pregunta = form.save(commit=False)
+    pregunta.hash_unico = hash_unico
+
+    if pregunta.pk:
+        for opcion_form in formset.deleted_forms:
+            if opcion_form.instance.pk:
+                opcion_form.instance.delete()                                 # paso 1
+        OpcionRespuesta.objects.filter(pregunta=pregunta).update(es_correcta=False)  # paso 2
+
+    pregunta.save()                                                           # paso 3
+
+    for opcion_form in formset.forms:                                         # paso 4
+        datos = getattr(opcion_form, 'cleaned_data', None)
+        if not datos or datos.get('DELETE'):
+            continue  # fila vacía o quitada
+        opcion = opcion_form.save(commit=False)
+        opcion.pregunta = pregunta
+        opcion.es_correcta = False
+        opcion.save()
+
+    OpcionRespuesta.objects.filter(                                           # paso 5
+        pregunta=pregunta, letra=formset.letra_correcta
+    ).update(es_correcta=True)
+    DetallePregunta.guardar(pregunta, form.cleaned_data.get('dificultad'))  # tabla propia
+    return pregunta
 
 
 class PreguntaCreateView(PreguntaGuardarMixin, CreateView):

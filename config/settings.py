@@ -46,6 +46,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    # Documentación OpenAPI: /api/schema/, /api/docs/ (Swagger) y /api/redoc/
+    "drf_spectacular",
     # Lista negra de refresh tokens (tablas token_blacklist_*, por migración)
     "rest_framework_simplejwt.token_blacklist",
     "cuestionarios",
@@ -183,6 +185,33 @@ REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
     'UNAUTHENTICATED_USER': 'django.contrib.auth.models.AnonymousUser',
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'API Simulador Saber TyT',
+    'DESCRIPTION': (
+        'API REST del Simulador de Cuestionarios Saber TyT (Uniputumayo).\n\n'
+        '**Autenticación:** pida el token en `POST /api/token/` con `username` y `password`, pulse '
+        '**Authorize** y pegue el `access` (sin escribir "Bearer"). El access dura 15 minutos; renuévelo con '
+        '`POST /api/token/refresh/`.\n\n'
+        '**Códigos:** 401 = sin token o token inválido; 403 = el rol no tiene la funcionalidad o el recurso '
+        'es de otro docente; 404 = no existe o no es visible para el usuario.'
+    ),
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
+    'SCHEMA_PATH_PREFIX': r'/api/',
+    'TAGS': [
+        {'name': 'Autenticación', 'description': 'Tokens JWT (access y refresh).'},
+        {'name': 'Simulacros', 'description': 'Cuestionarios visibles para el usuario según su rol.'},
+        {'name': 'Preguntas', 'description': 'Banco de preguntas (docente / administrador).'},
+        {'name': 'Intentos', 'description': 'Presentar una evaluación (estudiante).'},
+        {'name': 'Resultados', 'description': 'Intentos terminados según el rol.'},
+        {'name': 'Reportes', 'description': 'Consultas del módulo de reportes.'},
+        {'name': 'Cuestionarios', 'description': 'Configuración de cuestionarios (docente / administrador).'},
+        {'name': 'Usuarios y roles', 'description': 'Administración (administrador).'},
+    ],
 }
 
 

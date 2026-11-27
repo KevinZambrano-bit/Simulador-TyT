@@ -23,7 +23,7 @@ from .permisos import SIN_PERMISO, ModuloRequeridoMixin, permiso_requerido, tien
 from .reportes import consultas
 from .reportes import resultados
 from .reportes.excel import REPORTES, exportar, exportar_resultados
-from .reportes.filtros import CONSULTAS, leer_filtros, opciones
+from .reportes.filtros import CONSULTAS, filas_de_consulta, leer_filtros, opciones
 
 POR_PAGINA = 10
 REGLA_APROBACION = ('Aprobado: nota del intento ≥ nota de aprobación de su cuestionario. Notas en escala de '
@@ -79,23 +79,9 @@ class ReportesView(ModuloRequeridoMixin, TemplateView):
                                ('C', 'Reporte C · Historial individual')],
         })
 
-        consulta = filtros.consulta
-        if consulta == 'consolidado':
-            filas = consultas.consolidado(intentos, filtros.orden)
-        elif consulta == 'periodos':
-            filas = consultas.por_periodo(intentos)
-        elif consulta == 'cursos':
-            filas = consultas.por_curso(intentos)
-        elif consulta == 'ejes':
-            filas = consultas.aciertos_por_eje(respuestas)
-        elif consulta == 'estudiantes':
-            filas = consultas.por_estudiante(intentos, filtros.orden)
-        elif consulta == 'historial':
-            filas = consultas.historial(intentos) if filtros.estudiante else []
-            if filtros.estudiante:
-                contexto['grafico'] = grafico_historial(list(filas))
-        else:
-            filas = consultas.preguntas_dificiles(respuestas)
+        filas = filas_de_consulta(filtros)  # la misma función de GET /api/reportes/
+        if filtros.consulta == 'historial' and filtros.estudiante:
+            contexto['grafico'] = grafico_historial(list(filas))
         contexto['pagina'] = Paginator(filas, POR_PAGINA).get_page(self.request.GET.get('page'))
         return contexto
 
