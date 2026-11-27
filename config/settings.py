@@ -133,8 +133,9 @@ DATABASES = {
         'PASSWORD': os.getenv('DB_PASSWORD', ''),
         'HOST': os.getenv('DB_HOST', '127.0.0.1'),
         'PORT': os.getenv('DB_PORT', '3306'),
-        # Vercel crea una función por petición: no conviene dejar conexiones abiertas
-        'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '0')),
+        # Vercel crea una función por petición: en producción no se dejan
+        # conexiones abiertas (0). En desarrollo se puede cambiar con DB_CONN_MAX_AGE.
+        'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '0')) if DEBUG else 0,
         'OPTIONS': {
             'charset': 'utf8mb4',
             # La sesion usa la hora de Colombia, igual que NOW() en los triggers
@@ -148,11 +149,18 @@ DATABASES = {
     }
 }
 
-# MariaDB en la nube: TLS con verificación del certificado (CA de certifi) y
-# del nombre del servidor. DB_SSL_CA permite usar el certificado del proveedor.
+# MariaDB en la nube: TLS con verificación del certificado y del nombre del
+# servidor. DB_SSL_CA = certificado CA del proveedor (p. ej. skysql_chain.pem),
+# absoluto o relativo a la carpeta del proyecto; sin él se usa el de certifi.
 if os.getenv('DB_SSL', 'false').lower() in ('true', '1', 'yes'):
     import certifi
-    DATABASES['default']['OPTIONS']['ssl'] = {'ca': os.getenv('DB_SSL_CA') or certifi.where()}
+    certificado = os.getenv('DB_SSL_CA', '')
+    if certificado and not Path(certificado).is_absolute():
+        certificado = str(BASE_DIR / certificado)
+    if certificado and not Path(certificado).exists():
+        from django.core.exceptions import ImproperlyConfigured
+        raise ImproperlyConfigured(f'DB_SSL_CA apunta a un archivo que no existe: {Path(certificado).name}')
+    DATABASES['default']['OPTIONS']['ssl'] = {'ca': certificado or certifi.where()}
 
 # Las tablas de `cuestionarios` tienen managed = False. Este runner las crea
 # en la base de pruebas a partir de los modelos (ver config/test_runner.py).

@@ -1,5 +1,8 @@
 venv/
 .env
+# Cualquier otro archivo de variables (.env.local, .env.nube...), salvo el ejemplo
+.env.*
+!.env.example
 __pycache__/
 *.pyc
 
@@ -10,3 +13,5 @@ deploy/
 *.sql
 # Vercel CLI
 .vercel/
+# Certificados de la base en la nube (p. ej. skysql_chain.pem)
+*.pem
