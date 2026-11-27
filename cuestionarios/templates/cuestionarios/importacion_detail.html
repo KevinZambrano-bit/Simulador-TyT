@@ -16,7 +16,7 @@
     </div>
     <p class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
       <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">description</span><strong class="font-medium text-slate-700">{{ importacion.nombre_archivo }}</strong></span>
-      <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">assignment</span>{{ importacion.cuestionario }}</span>
+      <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">assignment</span><a class="font-medium text-petroleo hover:underline" href="{% url 'cuestionarios:cuestionario_preguntas' importacion.cuestionario_id %}" title="Ver el cuestionario y sus preguntas">{{ importacion.cuestionario }}</a></span>
       <span class="flex items-center gap-1"><span class="material-symbols-outlined" style="font-size:16px" aria-hidden="true">schedule</span>{{ importacion.fecha_importacion|date:"d/m/Y H:i" }}</span>
     </p>
   </div>

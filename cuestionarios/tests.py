@@ -12,6 +12,7 @@ al final, así que no deja datos.
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO, StringIO
+from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
@@ -40,6 +41,7 @@ from seguridad.models import RolSistema
 from academico.models import Curso, Matricula, PeriodoAcademico
 from evaluaciones.models import ConfiguracionCuestionario, DetallePregunta
 from .management.commands.cargar_datos_reportes import GRUPO_DEMO, MARCA as MARCA_DEMO
+from . import demo_e2e
 from .reportes import consultas
 from .reportes.filtros import leer_filtros
 from .permisos import asignar_rol, datos_participante, rol_de
@@ -2988,3 +2990,379 @@ class DificultadFormularioTests(BancoPreguntasTestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertIn('dificultad', respuesta.context['form'].errors)
         self.assertFalse(Pregunta.objects.exists())
+
+
+# ======================== Las 10 pruebas pedidas por el profesor (prueba de extremo a extremo)
+
+class PruebasFuncionalesProfesorTests(SeguridadTestCase):
+    """Recorrido completo: el docente importa y configura, el estudiante
+    presenta y el docente consulta. Una prueba por cada caso pedido."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        rol = crear_rol('Docente E2E de prueba', ROL_DEMO['funcionalidades'] + ['importar_preguntas'])
+        cls.profe = crear_usuario('DOC-950', rol, first_name='Profe', last_name='Dueño')
+        cls.otro_profe = crear_usuario('DOC-951', rol, first_name='Otro', last_name='Docente')
+        cls.lectura = Categoria.objects.create(nombre='Lectura crítica')
+        ahora = gestion.ahora_colombia()
+        cls.cuestionario = Cuestionario.objects.create(
+            nombre='Simulacro E2E', estado='BORRADOR', fecha_apertura=ahora - timedelta(days=1),
+            fecha_cierre=ahora + timedelta(days=1), tiempo_limite_minutos=30, intentos_permitidos=1,
+            calificacion_maxima=Decimal('5.00'), calificacion_aprobacion=Decimal('3.00'))
+        asignar_dueno(cls.cuestionario, cls.profe)
+
+    # ---------------------------------------------------------- ayudas
+    def importar(self, filas):
+        self.como(self.profe)
+        self.client.post(reverse('cuestionarios:importar'),
+                         {'archivo': archivo_excel(filas), 'cuestionario': self.cuestionario.pk})
+        return Importacion.objects.latest('id')
+
+    def preparar_disponible(self, preguntas=2):
+        filas = [fila_excel(categoria='Lectura crítica', pregunta=f'Pregunta E2E {n}', a='Correcta', b='Otra',
+                            c='', d='', respuesta='A') for n in range(1, preguntas + 1)]
+        importacion = self.importar(filas)
+        self.client.post(reverse('cuestionarios:importacion_confirmar', args=[importacion.pk]))
+        self.client.post(reverse('cuestionarios:cuestionario_activar', args=[self.cuestionario.pk]))
+        self.cuestionario.refresh_from_db()
+        self.assertEqual(self.cuestionario.estado, 'DISPONIBLE')
+        return list(Pregunta.objects.filter(enunciado__startswith='Pregunta E2E').order_by('enunciado'))
+
+    def iniciar_como(self, estudiante, **datos):
+        self.como(estudiante)
+        return self.client.post(reverse('cuestionarios:iniciar_intento', args=[self.cuestionario.pk]), datos,
+                                follow=True)
+
+    def finalizar(self, intento, aciertos):
+        datos = {'accion': 'finalizar'}
+        for pregunta, acierta in zip(self.preguntas, aciertos):
+            datos[f'respuesta_{pregunta.pk}'] = pregunta.opciones.get(es_correcta=acierta).pk
+        return self.client.post(reverse('cuestionarios:intento_responder', args=[intento.pk]), datos, follow=True)
+
+    def presentar(self, estudiante, aciertos):
+        self.iniciar_como(estudiante)
+        intento = Intento.objects.get(codigo_participante=estudiante.username, estado='EN_CURSO')
+        self.finalizar(intento, aciertos)
+        intento.refresh_from_db()
+        return intento
+
+    # ---------------------------------------------------------- 1
+    def test_01_plantilla_correcta_se_importa_con_conteo_y_vinculo_correctos(self):
+        importacion = self.importar([
+            fila_excel(categoria='Lectura crítica', pregunta='¿Idea principal?', a='La A', b='La B', c='La C',
+                       d='', respuesta='A', retroalimentacion='Porque el texto lo dice.') + ['MEDIA'],
+            fila_excel(categoria='Inglés', tipo='VERDADERO_FALSO', pregunta='"Cat" means gato.',
+                       a='Verdadero', b='Falso', c='', d='', respuesta='A') + ['BAJA'],
+            fila_excel(categoria='Razonamiento cuantitativo', pregunta='¿10 % de 50?', a='5', b='10', c='',
+                       d='', respuesta='A', puntaje='2') + ['ALTA'],
+        ])
+        self.assertEqual((importacion.total_filas, importacion.filas_validas, importacion.filas_con_error), (3, 3, 0))
+        respuesta = self.client.post(reverse('cuestionarios:importacion_confirmar', args=[importacion.pk]),
+                                     follow=True)
+        self.assertContains(respuesta, '3 preguntas vinculadas a &quot;Simulacro E2E&quot; (ahora tiene 3)')
+        self.assertContains(respuesta, reverse('cuestionarios:cuestionario_preguntas', args=[self.cuestionario.pk]))
+        self.assertEqual(self.cuestionario.items.count(), 3)
+        self.assertEqual(set(self.cuestionario.items.values_list('pregunta__enunciado', flat=True)),
+                         {'¿Idea principal?', '"Cat" means gato.', '¿10 % de 50?'})
+        self.assertEqual(DetallePregunta.objects.filter(pregunta__items_cuestionario__cuestionario=self.cuestionario)
+                         .count(), 3)
+
+    # ---------------------------------------------------------- 2
+    def test_02_campos_vacios_o_respuesta_fuera_de_a_d_se_rechazan_con_mensaje(self):
+        importacion = self.importar([
+            fila_excel(pregunta=''),                                                # 2 enunciado vacío
+            fila_excel(categoria=''),                                               # 3 categoría vacía
+            fila_excel(respuesta='E'),                                              # 4 fuera de A-D
+            fila_excel(respuesta=''),                                               # 5 sin respuesta
+            fila_excel(tipo='VERDADERO_FALSO', a='V', b='F', c='X', d='', respuesta='C'),  # 6 V/F con C
+            fila_excel(pregunta='¿Puntaje cero?', puntaje='0'),                     # 7 puntaje 0
+        ])
+        mensajes = {f.fila_excel: (f.resultado, f.mensaje) for f in importacion.filas.all()}
+        self.assertTrue(all(resultado == 'ERROR' for resultado, _ in mensajes.values()))
+        self.assertIn('pregunta:', mensajes[2][1])
+        self.assertIn('categoria: es obligatoria', mensajes[3][1])
+        self.assertIn('"E" no es válida; use A, B, C o D', mensajes[4][1])
+        self.assertIn('respuesta_correcta: está vacía', mensajes[5][1])
+        self.assertIn('R06', mensajes[6][1])
+        self.assertIn('puntaje:', mensajes[7][1])
+        respuesta = self.client.get(reverse('cuestionarios:importacion_detalle', args=[importacion.pk]))
+        self.assertContains(respuesta, 'no es válida; use A, B, C o D')   # visible en la vista previa
+        self.assertFalse(Pregunta.objects.exists())
+
+    # ---------------------------------------------------------- 3
+    def test_03_evaluacion_cerrada_o_inactiva_no_deja_iniciar(self):
+        self.preguntas = self.preparar_disponible()
+        for estado in ('CERRADO', 'BORRADOR'):
+            with self.subTest(estado=estado):
+                Cuestionario.objects.filter(pk=self.cuestionario.pk).update(estado=estado)
+                self.iniciar_como(self.estudiante)
+                self.assertFalse(Intento.objects.exists())
+                respuesta = self.api(self.estudiante).post('/api/intentos/', {'cuestionario': self.cuestionario.pk},
+                                                           format='json')
+                self.assertEqual(respuesta.status_code, 409)
+
+    # ---------------------------------------------------------- 4
+    def test_04_maximo_de_intentos_bloquea_el_siguiente(self):
+        self.preguntas = self.preparar_disponible()
+        self.presentar(self.estudiante, [True, True])
+        respuesta = self.iniciar_como(self.estudiante)
+        self.assertEqual(Intento.objects.filter(codigo_participante=self.estudiante.username).count(), 1)
+        self.assertIn('intento', ' '.join(str(m) for m in respuesta.context['messages']).lower())
+        self.assertEqual(respuesta.context['disponibles'], [])
+
+    # ---------------------------------------------------------- 5
+    def test_05_doble_envio_deja_una_sola_entrega_con_la_nota_correcta(self):
+        self.preguntas = self.preparar_disponible()
+        intento = self.presentar(self.estudiante, [True, False])     # 1 de 2 -> 2,50
+        self.finalizar(intento, [True, True])                         # segundo envío: no cambia nada
+        intento.refresh_from_db()
+        self.assertEqual(Intento.objects.count(), 1)
+        self.assertEqual((intento.estado, intento.calificacion, intento.aprobado),
+                         ('FINALIZADO', Decimal('2.50'), False))
+
+    # ---------------------------------------------------------- 6
+    def test_06_estadisticas_del_docente_coinciden_con_lo_guardado(self):
+        self.preguntas = self.preparar_disponible()
+        estudiantes = [crear_usuario(f'EST-95{n}', self.rol_estudiante) for n in range(4)]
+        for estudiante, aciertos in zip(estudiantes, [[True, True], [True, True], [True, False], [False, False]]):
+            self.presentar(estudiante, aciertos)
+        self.como(self.profe)
+        contexto = self.client.get(reverse('cuestionarios:cuestionario_resultados', args=[self.cuestionario.pk])).context
+        guardados = Intento.objects.filter(cuestionario=self.cuestionario, estado='FINALIZADO')
+        notas = [i.calificacion for i in guardados]
+        self.assertEqual(contexto['por_estudiante']['participantes'], guardados.count())
+        self.assertEqual(contexto['por_estudiante']['aprobados'], guardados.filter(aprobado=True).count())
+        self.assertEqual(contexto['por_estudiante']['reprobados'], guardados.filter(aprobado=False).count())
+        self.assertEqual(contexto['por_estudiante']['promedio'], consultas.redondear(sum(notas) / len(notas)))
+        self.assertEqual((contexto['por_estudiante']['minima'], contexto['por_estudiante']['maxima']),
+                         (min(notas), max(notas)))
+        self.assertEqual([b['cantidad'] for b in contexto['distribucion']['barras']], [1, 0, 1, 0, 2])
+        aciertos_guardados = RespuestaIntento.objects.filter(intento__in=guardados, es_correcta=True).count()
+        self.assertEqual(sum(f['aciertos'] for f in contexto['preguntas']), aciertos_guardados)
+        self.assertEqual(sum(f['aciertos'] for f in contexto['ejes']), aciertos_guardados)
+
+    # ---------------------------------------------------------- 7
+    def test_07_estudiante_recibe_403_en_funciones_del_docente(self):
+        self.como(self.estudiante)
+        for nombre, args in [('cuestionario_lista', []), ('cuestionario_crear', []), ('importar', []),
+                             ('cuestionario_editar', [self.cuestionario.pk]),
+                             ('cuestionario_resultados', [self.cuestionario.pk]),
+                             ('cuestionario_resultados_excel', [self.cuestionario.pk]), ('reportes', [])]:
+            with self.subTest(pantalla=nombre):
+                self.assertEqual(self.estado(nombre, *args), 403)
+        self.assertEqual(self.api(self.estudiante).get('/api/cuestionarios/').status_code, 403)
+
+    # ---------------------------------------------------------- 8
+    def test_08_docente_no_ve_resultados_de_otro_docente(self):
+        self.como(self.otro_profe)
+        for nombre in ('cuestionario_resultados', 'cuestionario_resultados_excel', 'cuestionario_preguntas'):
+            with self.subTest(pantalla=nombre):
+                self.assertEqual(self.estado(nombre, self.cuestionario.pk), 403)
+        lista = self.client.get(reverse('cuestionarios:cuestionario_lista')).context['cuestionarios']
+        self.assertNotIn(self.cuestionario, list(lista))
+        self.assertEqual(leer_filtros({}, self.otro_profe).intentos().count(), 0)
+
+    # ---------------------------------------------------------- 9
+    def test_09_contrasena_incorrecta_no_inicia_y_la_correcta_si(self):
+        self.preguntas = self.preparar_disponible()
+        configuracion = self.cuestionario.configuracion
+        configuracion.poner_clave('Simulacro-2026')
+        configuracion.save()
+        self.assertNotIn('Simulacro-2026', configuracion.clave_acceso)          # guardada con hash
+        self.assertContains(self.iniciar_como(self.estudiante, clave='equivocada'), 'no es correcta')
+        self.assertFalse(Intento.objects.exists())
+        self.assertTemplateUsed(self.iniciar_como(self.estudiante, clave='Simulacro-2026'),
+                                'cuestionarios/examen.html')
+        self.assertEqual(Intento.objects.count(), 1)
+
+    # ---------------------------------------------------------- 10
+    def test_10_estudiante_no_matriculado_en_el_curso_asignado_no_ve_la_evaluacion(self):
+        self.preguntas = self.preparar_disponible()
+        periodo = PeriodoAcademico.objects.create(anio=2026, nombre='2026-2', fecha_inicio=date(2026, 8, 3),
+                                                  fecha_fin=date(2026, 12, 11))
+        curso = Curso.objects.create(periodo=periodo, nombre='Grupo E2E')
+        self.cuestionario.configuracion.cursos.set([curso])
+        matriculado = crear_usuario('EST-9601', self.rol_estudiante)
+        Matricula.objects.create(curso=curso, estudiante=matriculado)
+        for estudiante, la_ve in ((self.estudiante, False), (matriculado, True)):
+            with self.subTest(estudiante=estudiante.username):
+                self.como(estudiante)
+                disponibles = self.client.get(reverse('cuestionarios:inicio')).context['disponibles']
+                self.assertEqual(self.cuestionario in disponibles, la_ve)
+        self.iniciar_como(self.estudiante)
+        self.assertFalse(Intento.objects.filter(codigo_participante=self.estudiante.username).exists())
+
+
+# ======================== Demostración: preparar_demo_e2e y recorrido del guion
+
+CLAVES_E2E = {'DEMO_CLAVE_E2E_DOCENTE': 'Doc-E2E-2026', 'DEMO_CLAVE_E2E_ESTUDIANTE': 'Est-E2E-2026'}
+
+
+@mock.patch('cuestionarios.management.commands.preparar_demo_e2e.ahora_colombia',
+            lambda: datetime(2026, 11, 27, 9, 0))
+@mock.patch.dict('os.environ', CLAVES_E2E)
+class PreparacionDemoE2ETests(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        call_command('crear_roles', stdout=StringIO())
+        crear_rol(ROL_DEMO['nombre'], ROL_DEMO['funcionalidades'])
+        cls.periodo = PeriodoAcademico.objects.create(anio=2026, nombre='2026-2', fecha_inicio=date(2026, 8, 3),
+                                                      fecha_fin=date(2026, 12, 11))
+
+    def ejecutar(self, *argumentos):
+        salida = StringIO()
+        call_command('preparar_demo_e2e', *argumentos, stdout=salida)
+        return salida.getvalue()
+
+    def test_crea_cuentas_matriculadas_e_imprime_credenciales(self):
+        salida = self.ejecutar()
+        docente = User.objects.get(username='DOC-DEMO')
+        self.assertEqual(rol_de(docente).name, ROL_DEMO['nombre'])
+        self.assertTrue(docente.check_password('Doc-E2E-2026'))
+        for codigo in ('EST-E2E-1', 'EST-E2E-2', 'EST-E2E-3', 'EST-E2E-4'):
+            estudiante = User.objects.get(username=codigo)
+            self.assertEqual(rol_de(estudiante).name, ESTUDIANTE)
+            self.assertTrue(estudiante.check_password('Est-E2E-2026'))
+            self.assertEqual(Matricula.objects.get(estudiante=estudiante).curso.nombre, 'Grupo E2E')
+            self.assertIn(codigo, salida)
+        self.assertIn('Doc-E2E-2026', salida)
+        self.assertIn('no tiene "Importar preguntas"', salida)   # avisa, pero no cambia el rol
+        self.assertFalse(Group.objects.get(name=ROL_DEMO['nombre']).permissions.filter(
+            codename='importar_preguntas').exists())
+        self.assertFalse(Cuestionario.objects.exists())          # la evaluación se crea en vivo
+
+    def test_es_idempotente(self):
+        self.ejecutar()
+        self.ejecutar()
+        self.assertEqual(User.objects.filter(groups__name='Datos demo E2E').count(), 5)
+        self.assertEqual(Matricula.objects.count(), 4)
+
+    def test_no_toca_cuentas_reales_ni_otros_datos_demo(self):
+        crear_usuario('EST-E2E-1', Group.objects.get(name=ESTUDIANTE))
+        with self.assertRaisesMessage(CommandError, 'usuario real EST-E2E-1'):
+            self.ejecutar()
+        self.assertFalse(User.objects.filter(username='DOC-DEMO').exists())   # todo o nada
+
+    def test_limpiar_borra_solo_lo_marcado(self):
+        rol = Group.objects.get(name=ROL_DEMO['nombre'])
+        doc_014 = crear_usuario('DOC-014', rol)
+        doc_090 = crear_usuario('DOC-090', rol)
+        doc_090.groups.add(Group.objects.create(name=GRUPO_DEMO))
+        self.ejecutar()
+        ahora = datetime(2026, 11, 27, 9, 0)
+        vivo = Cuestionario.objects.create(nombre='Creado en vivo', fecha_apertura=ahora,
+                                           fecha_cierre=ahora + timedelta(days=1), tiempo_limite_minutos=30)
+        asignar_dueno(vivo, User.objects.get(username='DOC-DEMO'))
+        salida = self.ejecutar('--limpiar')
+        self.assertFalse(User.objects.filter(groups__name='Datos demo E2E').exists())
+        self.assertFalse(Curso.objects.filter(nombre='Grupo E2E').exists())
+        for usuario in (doc_014, doc_090):
+            self.assertTrue(User.objects.filter(pk=usuario.pk).exists())
+        self.assertTrue(Group.objects.filter(name=GRUPO_DEMO).exists())
+        self.assertTrue(PeriodoAcademico.objects.filter(pk=self.periodo.pk).exists())
+        self.assertTrue(Cuestionario.objects.filter(pk=vivo.pk).exists())    # evidencia: se conserva
+        self.assertIn('Creado en vivo', salida)
+
+    def test_sin_periodo_actual_avisa(self):
+        self.periodo.delete()
+        with self.assertRaisesMessage(CommandError, 'No hay un período académico'):
+            self.ejecutar()
+
+    def test_sin_claves_no_crea_nada(self):
+        with mock.patch.dict('os.environ', {'DEMO_CLAVE_E2E_DOCENTE': ''}):
+            with self.assertRaisesMessage(CommandError, 'DEMO_CLAVE_E2E_DOCENTE'):
+                self.ejecutar()
+        self.assertFalse(User.objects.filter(username='DOC-DEMO').exists())
+
+
+class GuionE2ETests(SeguridadTestCase):
+    """Recorre docs/GUION_PRUEBA_E2E.md con los datos de demo_e2e.py y
+    comprueba los resultados que el guion dice que se verán."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        rol = crear_rol('Docente E2E guion', ROL_DEMO['funcionalidades'] + ['importar_preguntas'])
+        cls.profe = crear_usuario('DOC-DEMO', rol)
+
+    def subir(self, filas, cuestionario):
+        contenido = BytesIO()
+        demo_e2e.crear_libro(filas).save(contenido)
+        self.client.post(reverse('cuestionarios:importar'), {
+            'archivo': SimpleUploadedFile('e2e.xlsx', contenido.getvalue()), 'cuestionario': cuestionario.pk})
+        return Importacion.objects.latest('id')
+
+    def test_archivo_con_errores_da_los_conteos_del_guion(self):
+        ahora = gestion.ahora_colombia()
+        cuestionario = Cuestionario.objects.create(nombre='Simulacro E2E', fecha_apertura=ahora,
+                                                   fecha_cierre=ahora + timedelta(days=1), tiempo_limite_minutos=30)
+        asignar_dueno(cuestionario, self.profe)
+        self.como(self.profe)
+        importacion = self.subir(demo_e2e.PREGUNTAS + demo_e2e.FILAS_CON_ERRORES, cuestionario)
+        esperado = demo_e2e.ESPERADO_CON_ERRORES
+        self.assertEqual((importacion.total_filas, importacion.filas_validas, importacion.filas_duplicadas,
+                          importacion.filas_con_error),
+                         (esperado['total'], esperado['validas'], esperado['duplicadas'], esperado['errores']))
+
+    def test_recorrido_completo_da_los_resultados_del_guion(self):
+        ahora = gestion.ahora_colombia()
+        self.como(self.profe)
+        # 1. Crear la evaluación (BORRADOR) con contraseña y curso
+        periodo = PeriodoAcademico.objects.create(anio=ahora.year, nombre='Actual', fecha_inicio=ahora.date() - timedelta(days=30),
+                                                  fecha_fin=ahora.date() + timedelta(days=30))
+        curso = Curso.objects.create(periodo=periodo, nombre='Grupo E2E')
+        self.client.post(reverse('cuestionarios:cuestionario_crear'), {
+            'nombre': 'Simulacro E2E', 'descripcion': '',
+            'fecha_apertura': (ahora - timedelta(minutes=5)).strftime('%Y-%m-%dT%H:%M'),
+            'fecha_cierre': (ahora + timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'),
+            'tiempo_limite_minutos': 30, 'intentos_permitidos': 1,
+            'calificacion_maxima': '5.00', 'calificacion_aprobacion': '3.00', 'permitir_revision': 'on',
+            'config-clave': 'Simulacro-2026', 'config-mostrar_resultado': 'on', 'config-cursos': [curso.pk]})
+        cuestionario = Cuestionario.objects.get(nombre='Simulacro E2E')
+        self.assertEqual(cuestionario.estado, 'BORRADOR')
+        # 2. Importar la plantilla correcta y activar
+        importacion = self.subir(demo_e2e.PREGUNTAS, cuestionario)
+        self.client.post(reverse('cuestionarios:importacion_confirmar', args=[importacion.pk]))
+        self.assertEqual(cuestionario.items.count(), 10)
+        self.client.post(reverse('cuestionarios:cuestionario_activar', args=[cuestionario.pk]))
+        # 3. Cada estudiante responde según el guion
+        preguntas = [item.pregunta for item in cuestionario.items.order_by('orden')]
+        for codigo, nombres, apellidos, buenas in demo_e2e.ESTUDIANTES:
+            estudiante = crear_usuario(codigo, self.rol_estudiante, first_name=nombres, last_name=apellidos)
+            Matricula.objects.create(curso=curso, estudiante=estudiante)
+            self.como(estudiante)
+            self.client.post(reverse('cuestionarios:iniciar_intento', args=[cuestionario.pk]),
+                             {'clave': 'Simulacro-2026'})
+            intento = Intento.objects.get(codigo_participante=codigo)
+            datos = {'accion': 'finalizar'}
+            for numero, pregunta in enumerate(preguntas, start=1):
+                letra = demo_e2e.letra_correcta(numero) if numero <= buenas else demo_e2e.letra_incorrecta(numero)
+                datos[f'respuesta_{pregunta.pk}'] = pregunta.opciones.get(letra=letra).pk
+            self.client.post(reverse('cuestionarios:intento_responder', args=[intento.pk]), datos)
+        # 4. Resultados del docente = lo que dice el guion
+        self.como(self.profe)
+        contexto = self.client.get(reverse('cuestionarios:cuestionario_resultados', args=[cuestionario.pk])).context
+        esperado = demo_e2e.ESPERADO
+        resumen = contexto['por_estudiante']
+        for clave in ('participantes', 'aprobados', 'reprobados', 'promedio', 'minima', 'maxima'):
+            self.assertEqual(resumen[clave], esperado[clave], clave)
+        self.assertEqual({f['codigo']: f['nota_5'] for f in contexto['estudiantes']}, esperado['notas'])
+        self.assertEqual([b['cantidad'] for b in contexto['distribucion']['barras']], esperado['distribucion'])
+        # Conteos por eje (el % lo calcula la base; SQLite divide enteros, MariaDB no)
+        self.assertEqual({f['eje_nombre']: (f['aciertos'], f['registradas']) for f in contexto['ejes']},
+                         esperado['ejes'])
+        self.assertEqual(contexto['mejor_eje']['eje_nombre'], esperado['mejor_eje'])
+        self.assertEqual(contexto['eje_dificil']['eje_nombre'], esperado['eje_dificil'])
+        self.assertEqual(contexto['mas_falladas'][0]['pregunta_id'], preguntas[esperado['mas_fallada'] - 1].pk)
+
+    def test_los_excel_del_repositorio_son_los_de_demo_e2e(self):
+        carpeta = Path(settings.BASE_DIR) / 'excel'
+        for nombre, filas in (('plantilla_e2e_correcta.xlsx', demo_e2e.PREGUNTAS),
+                              ('plantilla_e2e_con_errores.xlsx', demo_e2e.PREGUNTAS + demo_e2e.FILAS_CON_ERRORES)):
+            with self.subTest(archivo=nombre):
+                hoja = load_workbook(carpeta / nombre)['Preguntas']
+                datos = [tuple(fila) for fila in hoja.iter_rows(min_row=2, values_only=True)]
+                normalizar = lambda fila: tuple('' if v is None else v for v in fila)
+                self.assertEqual([normalizar(f) for f in datos], [normalizar(f) for f in filas])

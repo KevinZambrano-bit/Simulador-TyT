@@ -419,3 +419,16 @@ Detalle completo, con el diagrama de modelos, en
   - indicadores y las 7 consultas;
   - exportación a Excel de los reportes A, B y C, también con
     `python manage.py exportar_reportes`. Hay ejemplos en `reportes_demo/`.
+
+## Prueba funcional de extremo a extremo
+
+```bash
+python manage.py crear_roles --demo          # roles y cuentas base (ADM-001, DOC-014, ...)
+python manage.py cargar_datos_reportes       # período actual, DOC-090 y datos de reportes
+python manage.py preparar_demo_e2e --excel   # DOC-DEMO, EST-E2E-1..4 y los Excel de la prueba
+python manage.py preparar_demo_e2e --limpiar # borra solo lo marcado por ese comando
+```
+
+Contraseñas en `.env`: `DEMO_CLAVE_E2E_DOCENTE` y `DEMO_CLAVE_E2E_ESTUDIANTE`.
+Recorrido paso a paso: `docs/GUION_PRUEBA_E2E.md`. Registro de resultados:
+`docs/REGISTRO_PRUEBAS.md`.
