@@ -5,7 +5,11 @@
 <div class="mx-auto max-w-3xl space-y-6">
   <div class="tarjeta p-8 text-center">
     <div class="flex justify-center mb-4">
-      {% if intento.aprobado is True %}
+      {% if not mostrar_nota %}
+        <span class="inline-flex items-center justify-center h-16 w-16 rounded-full bg-sky-100 text-sky-700">
+          <span class="material-symbols-outlined text-3xl">task_alt</span>
+        </span>
+      {% elif intento.aprobado is True %}
         <span class="inline-flex items-center justify-center h-16 w-16 rounded-full bg-emerald-100 text-emerald-700">
           <span class="material-symbols-outlined text-3xl">check_circle</span>
         </span>
@@ -23,6 +27,22 @@
     <h1 class="text-2xl font-bold text-slate-900 mb-1">{{ intento.cuestionario.nombre }}</h1>
     <p class="text-sm text-slate-500 mb-6">Participante: {{ intento.nombre_participante }} ({{ intento.codigo_participante }}) · Intento #{{ intento.numero_intento }}</p>
 
+    {# Confirmación de la entrega: siempre visible #}
+    <section class="mb-6 rounded-xl border border-sky-200 bg-sky-50 p-4 text-left" aria-labelledby="titulo-entrega">
+      <h2 id="titulo-entrega" class="mb-3 flex items-center gap-2 text-sm font-semibold text-sky-900">
+        <span class="material-symbols-outlined" aria-hidden="true">verified</span> Entrega registrada
+      </h2>
+      <dl class="grid gap-3 text-sm sm:grid-cols-3">
+        <div><dt class="text-xs text-sky-800">Intento número</dt><dd class="font-semibold text-slate-900">{{ intento.numero_intento }} de {{ intento.cuestionario.intentos_permitidos }}</dd></div>
+        <div><dt class="text-xs text-sky-800">Fecha y hora de entrega</dt><dd class="font-semibold text-slate-900">{{ intento.fecha_fin|date:"d/m/Y H:i:s"|default:"—" }}</dd></div>
+        <div><dt class="text-xs text-sky-800">Preguntas respondidas</dt><dd class="font-semibold text-slate-900">{{ respondidas }} de {{ respuestas|length }}</dd></div>
+      </dl>
+      {% if intento.estado == 'EXPIRADO' %}<p class="mt-3 text-xs text-amber-800">Se acabó el tiempo: se entregaron las respuestas guardadas.</p>{% endif %}
+    </section>
+
+    {% if not mostrar_nota %}
+    <p class="mb-8 text-base text-slate-700">Tu entrega fue registrada; el resultado se publicará más adelante.</p>
+    {% else %}
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8 text-left">
       <div class="rounded-xl bg-slate-50 p-4 border border-slate-200">
         <p class="text-xs text-slate-500 mb-1">Calificación</p>
@@ -45,14 +65,15 @@
         <p class="text-lg font-bold text-slate-900 pt-0.5">{{ intento.duracion_segundos|duracion }}</p>
       </div>
     </div>
+    {% endif %}
 
     <div class="flex justify-center gap-4">
       <a href="{% url 'cuestionarios:inicio' %}" class="btn btn-primario">Volver al inicio</a>
     </div>
   </div>
 
-  <!-- Revisión de respuestas si está permitida -->
-  {% if intento.cuestionario.permitir_revision %}
+  {# Revisión de respuestas: solo si está permitida y se muestra la nota #}
+  {% if mostrar_revision %}
   <section class="tarjeta p-6">
     <h2 class="text-lg font-bold text-slate-900 mb-4">Revisión de respuestas</h2>
     <div class="space-y-6">

@@ -22,7 +22,6 @@ Crear y editar validan con los mismos formularios (forms_cuentas.py) y
 reglas (reglas.py) que las pantallas, así la API no se salta ninguna regla.
 """
 from django.contrib.auth.models import User
-from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
@@ -444,7 +443,9 @@ class CuestionarioViewSet(viewsets.GenericViewSet):
         insertar; si no se puede (o MariaDB lo rechaza), 409 con el motivo."""
         cuestionario = get_object_or_404(Cuestionario, pk=pk)
         try:
-            intento = gestion.iniciar_intento(cuestionario, request.user)
+            intento = gestion.iniciar_intento(cuestionario, request.user, clave=request.data.get('clave'))
+        except gestion.ClaveIncorrecta as error:
+            return Response({'detail': str(error)}, status=status.HTTP_403_FORBIDDEN)
         except gestion.ReglaCuestionario as error:
             return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
         return Response({'intento': intento.pk, 'numero_intento': intento.numero_intento,
@@ -461,15 +462,13 @@ class EstudianteCuestionarioViewSet(viewsets.GenericViewSet):
         gestion.actualizar_estados(ahora)
         codigo = request.user.username
         intentos = Intento.objects.filter(codigo_participante=codigo)
-        usados = dict(intentos.order_by().values_list('cuestionario').annotate(n=Count('id')))
-        disponibles = Cuestionario.objects.filter(
-            estado=Cuestionario.Estado.DISPONIBLE, fecha_apertura__lte=ahora, fecha_cierre__gt=ahora,
-        ).annotate(num_preguntas=Count('items')).filter(num_preguntas__gt=0).order_by('fecha_cierre')
+        # Misma regla que el panel: fechas, intentos restantes y cursos asignados
+        disponibles = acceso.cuestionarios_para_estudiante(request.user, ahora)
 
         data = []
         for c in disponibles:
-            usados_c = usados.get(c.pk, 0)
-            restantes = max(c.intentos_permitidos - usados_c, 0)
+            usados_c = c.intentos_usados
+            restantes = c.intentos_restantes
             en_curso = intentos.filter(cuestionario=c, estado=Intento.Estado.EN_CURSO).first()
             if en_curso:
                 gestion.verificar_y_expirar(en_curso, ahora)
@@ -488,13 +487,19 @@ class EstudianteCuestionarioViewSet(viewsets.GenericViewSet):
                 'calificacion_maxima': c.calificacion_maxima,
                 'calificacion_aprobacion': c.calificacion_aprobacion,
                 'intento_en_curso': en_curso.pk if en_curso else None,
+                'requiere_clave': c.requiere_clave,
             })
         return Response(data)
 
 
-def datos_intento(intento, detallado=False):
+def datos_intento(intento, detallado=False, ver_nota=True):
+    """ver_nota=False: el estudiante no ve nota ni correctas (el cuestionario
+    oculta el resultado); solo la confirmación de su entrega."""
     gestion.verificar_y_expirar(intento)
     cuestionario = intento.cuestionario
+    terminado = intento.estado != Intento.Estado.EN_CURSO
+    revision = terminado and cuestionario.permitir_revision and ver_nota
+    nota = terminado and ver_nota
     respuestas_qs = intento.respuestas.select_related('pregunta__categoria', 'opcion').order_by('orden_presentacion')
 
     respuestas_data = []
@@ -509,7 +514,7 @@ def datos_intento(intento, detallado=False):
                 'letra': op.letra,
                 'texto': op.texto,
             }
-            if intento.estado != Intento.Estado.EN_CURSO and cuestionario.permitir_revision:
+            if revision:
                 op_dict['es_correcta'] = op.es_correcta
             opciones_data.append(op_dict)
 
@@ -527,7 +532,7 @@ def datos_intento(intento, detallado=False):
             'marcada_revision': r.marcada_revision,
             'opciones': opciones_data,
         }
-        if intento.estado != Intento.Estado.EN_CURSO and cuestionario.permitir_revision:
+        if revision:
             r_dict['es_correcta'] = r.es_correcta
             r_dict['puntaje_obtenido'] = r.puntaje_obtenido
             r_dict['pregunta']['retroalimentacion'] = p.retroalimentacion
@@ -544,19 +549,23 @@ def datos_intento(intento, detallado=False):
         'fecha_fin': intento.fecha_fin,
         'duracion_segundos': intento.duracion_segundos,
         'puntaje_total': intento.puntaje_total,
-        'puntaje_obtenido': intento.puntaje_obtenido if intento.estado != Intento.Estado.EN_CURSO else None,
-        'calificacion': intento.calificacion if intento.estado != Intento.Estado.EN_CURSO else None,
+        'puntaje_obtenido': intento.puntaje_obtenido if nota else None,
+        'calificacion': intento.calificacion if nota else None,
         'calificacion_maxima': cuestionario.calificacion_maxima,
         'calificacion_aprobacion': cuestionario.calificacion_aprobacion,
-        'aprobado': intento.aprobado if intento.estado != Intento.Estado.EN_CURSO else None,
+        'aprobado': intento.aprobado if nota else None,
         'permitir_revision': cuestionario.permitir_revision,
+        'resultado_visible': ver_nota,
+        'preguntas_respondidas': sum(1 for r in respuestas_data if r['opcion_seleccionada']),
+        'mensaje': (None if ver_nota or not terminado
+                    else 'Tu entrega fue registrada; el resultado se publicará más adelante.'),
         'respuestas': respuestas_data,
     }
 
 
-def datos_resultado(intento):
+def datos_resultado(intento, ver_nota=True):
     gestion.verificar_y_expirar(intento)
-    return datos_intento(intento, detallado=True)
+    return datos_intento(intento, detallado=True, ver_nota=ver_nota)
 
 
 class IntentoViewSet(viewsets.GenericViewSet):
@@ -599,14 +608,19 @@ class IntentoViewSet(viewsets.GenericViewSet):
                 return Response(datos_intento(en_curso, detallado=True), status=status.HTTP_200_OK)
 
         try:
-            intento = gestion.iniciar_intento(cuestionario, usuario, ahora)
+            intento = gestion.iniciar_intento(cuestionario, usuario, ahora, clave=request.data.get('clave'))
+        except gestion.ClaveIncorrecta as error:
+            return Response({'detail': str(error)}, status=status.HTTP_403_FORBIDDEN)
         except gestion.ReglaCuestionario as error:
             return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
         return Response(datos_intento(intento, detallado=True), status=status.HTTP_201_CREATED)
 
+    def ver_nota(self, intento):
+        return acceso.nota_visible_para(self.request.user, intento)
+
     def retrieve(self, request, pk=None):
         intento = self.get_object_seguro(pk)
-        return Response(datos_intento(intento, detallado=True))
+        return Response(datos_intento(intento, detallado=True, ver_nota=self.ver_nota(intento)))
 
     @action(detail=True, methods=['post'])
     def responder(self, request, pk=None):
@@ -625,15 +639,15 @@ class IntentoViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=['post'])
     def finalizar(self, request, pk=None):
         intento = self.get_object_seguro(pk, solo_propietario=True)
-        try:
-            gestion.finalizar_intento(intento)
-        except gestion.ReglaCuestionario as error:
-            return Response({'detail': str(error)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(datos_resultado(intento))
+        # Idempotente: un segundo envío devuelve la misma entrega (sin recalcular)
+        intento = gestion.finalizar_intento(intento)
+        datos = datos_resultado(intento, ver_nota=self.ver_nota(intento))
+        datos['ya_entregado'] = intento.ya_entregado
+        return Response(datos)
 
     @action(detail=True, methods=['get'])
     def resultado(self, request, pk=None):
         intento = self.get_object_seguro(pk)
         if intento.estado == Intento.Estado.EN_CURSO:
             return Response({'detail': 'El intento aún está en curso.'}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(datos_resultado(intento))
+        return Response(datos_resultado(intento, ver_nota=self.ver_nota(intento)))

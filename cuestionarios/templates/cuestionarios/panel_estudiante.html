@@ -47,9 +47,15 @@
                 <p class="text-xs text-slate-500">Intentos restantes</p>
                 <p class="text-lg font-bold tabular-nums {% if cuestionario.intentos_restantes %}text-slate-900{% else %}text-red-700{% endif %}">{{ cuestionario.intentos_restantes }} <span class="text-sm font-normal text-slate-500">de {{ cuestionario.intentos_permitidos }}</span></p>
               </div>
-              <form action="{% url 'cuestionarios:iniciar_intento' cuestionario.pk %}" method="post">
+              <form action="{% url 'cuestionarios:iniciar_intento' cuestionario.pk %}" method="post" class="flex items-end gap-2">
                 {% csrf_token %}
-                <button type="submit" class="btn btn-primario" {% if not cuestionario.intentos_restantes %}disabled{% endif %}>
+                {% if cuestionario.requiere_clave and not cuestionario.en_curso %}
+                <div>
+                  <label class="etiqueta !mb-1 text-xs" for="clave-{{ cuestionario.pk }}">Contraseña</label>
+                  <input type="password" id="clave-{{ cuestionario.pk }}" name="clave" class="campo w-32" required autocomplete="off">
+                </div>
+                {% endif %}
+                <button type="submit" class="btn btn-primario" {% if not cuestionario.intentos_restantes and not cuestionario.en_curso %}disabled{% endif %}>
                   <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span> Presentar
                 </button>
               </form>
@@ -80,6 +86,11 @@
             <td class="font-medium text-slate-800">{{ intento.cuestionario.nombre }}</td>
             <td class="text-right tabular-nums">#{{ intento.numero_intento }}</td>
             <td class="whitespace-nowrap text-slate-500">{{ intento.fecha_inicio|date:"d/m/Y H:i" }}</td>
+            {% if intento.nota_oculta and intento.estado != 'EN_CURSO' %}
+            <td class="text-right text-slate-400">—</td>
+            <td class="text-right text-slate-400">—</td>
+            <td>{% include 'cuestionarios/componentes/_badge.html' with color="gris" texto="Entrega registrada" %}</td>
+            {% else %}
             <td class="text-right tabular-nums">{{ intento.puntaje_obtenido }} / {{ intento.puntaje_total }}</td>
             <td class="text-right font-semibold tabular-nums text-slate-900">{{ intento.calificacion|default_if_none:"—" }}</td>
             <td>
@@ -87,6 +98,7 @@
               {% elif intento.aprobado is False %}{% include 'cuestionarios/componentes/_badge.html' with color="rojo" texto="Reprobado" %}
               {% else %}{% include 'cuestionarios/componentes/_badge.html' with color=intento.estado|color_estado texto=intento.get_estado_display %}{% endif %}
             </td>
+            {% endif %}
           </tr>
           {% endfor %}
         </tbody>

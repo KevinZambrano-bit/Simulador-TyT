@@ -31,6 +31,47 @@ def configuracion_de(cuestionario):
     return configuracion
 
 
+def configuracion_o_none(cuestionario):
+    """Solo lectura (no crea nada): para pantallas y validaciones."""
+    return ConfiguracionCuestionario.objects.filter(cuestionario=cuestionario).first()
+
+
+def mostrar_resultado(cuestionario):
+    """Si el estudiante ve su nota al terminar (por defecto, sí)."""
+    configuracion = configuracion_o_none(cuestionario)
+    return configuracion is None or configuracion.mostrar_resultado
+
+
+def nota_visible_para(usuario, intento):
+    """El estudiante ve la nota solo si el cuestionario lo permite. Quien
+    consulta resultados (dueño o administrador) siempre la ve: la vista ya
+    revisó que puede ver ese intento."""
+    if intento.codigo_participante != getattr(usuario, 'username', None):
+        return True
+    return mostrar_resultado(intento.cuestionario)
+
+
+def cuestionarios_sin_nota():
+    """ids de los cuestionarios que ocultan la nota al estudiante."""
+    return set(ConfiguracionCuestionario.objects.filter(mostrar_resultado=False)
+               .values_list('cuestionario_id', flat=True))
+
+
+def validar_ingreso(usuario, cuestionario, clave):
+    """Reglas propias de la configuración antes de iniciar un intento:
+    curso asignado y contraseña. Devuelve el motivo del rechazo o None.
+    La contraseña se compara con check_password (nunca en texto plano)."""
+    if not puede_ver_por_curso(usuario, cuestionario):
+        return ('Esta evaluación está asignada a otros cursos: usted no está matriculado en ninguno de ellos.',
+                False)
+    configuracion = configuracion_o_none(cuestionario)
+    if configuracion and configuracion.tiene_clave and not configuracion.clave_correcta(clave):
+        if clave:
+            return 'La contraseña de la evaluación no es correcta.', True
+        return 'Esta evaluación pide contraseña: escríbala para iniciar.', True
+    return None
+
+
 def crear_configuracion(cuestionario, usuario):
     """Al crear un cuestionario: su dueño es quien lo crea."""
     configuracion = configuracion_de(cuestionario)
@@ -101,6 +142,7 @@ def cuestionarios_para_estudiante(usuario, ahora):
         cuestionario.intentos_restantes = max(cuestionario.intentos_permitidos - cuestionario.intentos_usados, 0)
         # Sin intentos restantes se oculta, salvo que tenga uno en curso por retomar
         if cuestionario.intentos_restantes > 0 or cuestionario.en_curso:
-            cuestionario.requiere_clave = configuracion_de(cuestionario).tiene_clave
+            configuracion = configuracion_o_none(cuestionario)
+            cuestionario.requiere_clave = bool(configuracion and configuracion.tiene_clave)
             lista.append(cuestionario)
     return lista

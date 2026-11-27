@@ -39,6 +39,10 @@ class ReglaCuestionario(Exception):
     pass
 
 
+class ClaveIncorrecta(ReglaCuestionario):
+    """Falta la contraseña de la evaluación o no es la correcta."""
+
+
 def _fecha(valor):
     return valor.strftime(FORMATO_FECHA)
 
@@ -306,7 +310,7 @@ def traducir_error_intento(error):
     return f'La base de datos rechazó el intento: {texto}'
 
 
-def iniciar_intento(cuestionario, usuario, ahora=None):
+def iniciar_intento(cuestionario, usuario, ahora=None, clave=None):
     """Crea el intento del usuario y sus filas de respuesta (R09).
 
     1. Actualiza el estado según las fechas y revisa disponibilidad() en
@@ -323,6 +327,12 @@ def iniciar_intento(cuestionario, usuario, ahora=None):
         estado = disponibilidad(cuestionario, ahora, codigo_participante=usuario.username)
         if not estado:
             raise ReglaCuestionario(estado.motivo)
+        # Configuración propia: curso asignado y contraseña (en el servidor)
+        from evaluaciones.acceso import validar_ingreso
+        rechazo = validar_ingreso(usuario, cuestionario, clave)
+        if rechazo:
+            motivo, es_clave = rechazo
+            raise (ClaveIncorrecta if es_clave else ReglaCuestionario)(motivo)
 
         items = list(CuestionarioPregunta.objects.filter(cuestionario=cuestionario)
                      .select_related('pregunta').order_by('orden'))
@@ -396,12 +406,23 @@ def get_object_or_404_respuesta(intento, pregunta_id):
 
 @transaction.atomic
 def finalizar_intento(intento, ahora=None):
-    """Finaliza el intento, lo califica y registra la nota final."""
+    """Finaliza el intento, lo califica y registra la nota final.
+
+    Idempotente: la fila del intento se bloquea (select_for_update) dentro de
+    una transacción; si llegan dos "Finalizar" al tiempo (doble clic), el
+    segundo espera, ve que ya no está EN_CURSO y devuelve la misma entrega sin
+    volver a calificar. intento.ya_entregado dice si ya estaba terminado."""
     ahora = ahora or ahora_colombia()
-    verificar_y_expirar(intento, ahora)
-    if intento.estado != Intento.Estado.EN_CURSO:
-        raise ReglaCuestionario('El intento ya finalizó o expiró.')
-    return calificar_intento(intento, ahora)
+    with transaction.atomic():
+        bloqueado = Intento.objects.select_for_update().select_related('cuestionario').get(pk=intento.pk)
+        ya_entregado = bloqueado.estado != Intento.Estado.EN_CURSO
+        if not ya_entregado:
+            verificar_y_expirar(bloqueado, ahora)
+            if bloqueado.estado == Intento.Estado.EN_CURSO:
+                calificar_intento(bloqueado, ahora)
+    intento.refresh_from_db()
+    intento.ya_entregado = ya_entregado
+    return intento
 
 
 def opciones_en_orden(intento, pregunta):

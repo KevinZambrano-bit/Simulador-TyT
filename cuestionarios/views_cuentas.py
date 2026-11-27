@@ -235,21 +235,20 @@ class PanelEstudianteView(PermisoRequeridoMixin, TemplateView):
         ahora = gestion.ahora_colombia()  # USE_TZ = False: hora de Colombia, igual que la base
         gestion.actualizar_estados(ahora)  # PROGRAMADO -> DISPONIBLE -> CERRADO según las fechas
         intentos = Intento.objects.filter(codigo_participante=codigo).select_related('cuestionario')
-        usados = dict(intentos.order_by().values_list('cuestionario').annotate(n=Count('id')))
 
-        # Misma ventana que el trigger R08: apertura <= ahora < cierre
-        disponibles = list(Cuestionario.objects.filter(
-            estado=Cuestionario.Estado.DISPONIBLE, fecha_apertura__lte=ahora, fecha_cierre__gt=ahora,
-        ).annotate(num_preguntas=Count('items')).filter(num_preguntas__gt=0).order_by('fecha_cierre'))
-        for cuestionario in disponibles:
-            cuestionario.intentos_usados = usados.get(cuestionario.pk, 0)
-            cuestionario.intentos_restantes = max(cuestionario.intentos_permitidos - cuestionario.intentos_usados, 0)
-
-        contexto['disponibles'] = disponibles
-        contexto['intentos'] = intentos.order_by('-fecha_inicio')
-        contexto['num_intentos'] = intentos.count()
+        # DISPONIBLE, apertura <= ahora < cierre (misma ventana que el trigger
+        # R08), con preguntas, con intentos restantes y, si tiene cursos
+        # asignados, solo si está matriculado (evaluaciones/acceso.py)
+        contexto['disponibles'] = acceso.cuestionarios_para_estudiante(self.request.user, ahora)
+        sin_nota = acceso.cuestionarios_sin_nota()
+        lista = list(intentos.order_by('-fecha_inicio'))
+        for intento in lista:
+            intento.nota_oculta = intento.cuestionario_id in sin_nota
+        contexto['intentos'] = lista
+        contexto['num_intentos'] = len(lista)
         mejor = intentos.filter(
-            estado=Intento.Estado.FINALIZADO, calificacion__isnull=False).order_by('-calificacion').first()
+            estado=Intento.Estado.FINALIZADO, calificacion__isnull=False,
+        ).exclude(cuestionario_id__in=sin_nota).order_by('-calificacion').first()
         contexto['mejor'] = mejor
         if mejor:
             maxima = formats.localize(mejor.cuestionario.calificacion_maxima)

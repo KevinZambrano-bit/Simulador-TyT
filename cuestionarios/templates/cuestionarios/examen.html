@@ -99,6 +99,23 @@
     }
     mostrar();
   }, 1000);
+  // Un solo envío: al enviar se deshabilitan los botones (evita el doble
+  // clic). La acción elegida viaja en el campo oculto, porque un botón
+  // deshabilitado no se envía. El servidor igual es idempotente.
+  formulario.addEventListener('submit', (evento) => {
+    const accion = document.getElementById('accion-automatica');
+    if (evento.submitter && evento.submitter.name === 'accion') {
+      accion.disabled = false;
+      accion.value = evento.submitter.value;
+    }
+    formulario.querySelectorAll('button[type="submit"]').forEach((boton) => {
+      boton.disabled = true;
+      boton.setAttribute('aria-disabled', 'true');
+    });
+    if (accion.value === 'finalizar') {
+      finalizar.lastChild.textContent = ' Enviando...';
+    }
+  });
   // Confirmación en la página, sin alert: el botón pide un segundo clic
   const finalizar = document.getElementById('boton-finalizar');
   finalizar.addEventListener('click', (evento) => {

@@ -2622,3 +2622,139 @@ class PropiedadCuestionariosTests(PantallasTestCase):
         self.assertEqual(self.estado('cuestionario_preguntas', huerfano.pk), 403)
         self.como(self.superusuario)
         self.assertEqual(self.estado('cuestionario_preguntas', huerfano.pk), 200)
+
+
+# ======================== Fase C: el estudiante (cursos, contraseña, entrega idempotente, confirmación)
+
+class EstudianteEvaluacionTests(PantallasTestCase):
+
+    def setUp(self):
+        self.como(self.estudiante)
+
+    def configurar(self, clave=None, mostrar_resultado=True, cursos=()):
+        configuracion, _ = ConfiguracionCuestionario.objects.get_or_create(cuestionario=self.cuestionario)
+        configuracion.poner_clave(clave or '')
+        configuracion.mostrar_resultado = mostrar_resultado
+        configuracion.save()
+        configuracion.cursos.set(cursos)
+        return configuracion
+
+    def curso(self, nombre='Sexto A'):
+        periodo, _ = PeriodoAcademico.objects.get_or_create(
+            anio=2026, nombre='2026-2', defaults={'fecha_inicio': date(2026, 8, 3), 'fecha_fin': date(2026, 12, 11)})
+        return Curso.objects.create(periodo=periodo, nombre=nombre)
+
+    def disponibles(self):
+        return [c.nombre for c in self.client.get(reverse('cuestionarios:inicio')).context['disponibles']]
+
+    def iniciar(self, **datos):
+        return self.client.post(reverse('cuestionarios:iniciar_intento', args=[self.cuestionario.pk]), datos,
+                                follow=True)
+
+    def responder_y_finalizar(self, intento, letra='A'):
+        return self.client.post(reverse('cuestionarios:intento_responder', args=[intento.pk]), {
+            f'respuesta_{self.p1.pk}': self.opcion(self.p1, letra).pk, 'accion': 'finalizar'}, follow=True)
+
+    # ---- C1: cursos asignados
+    def test_sin_cursos_la_ven_todos(self):
+        self.assertEqual(self.disponibles(), [self.cuestionario.nombre])
+
+    def test_con_cursos_solo_la_ven_sus_matriculados(self):
+        sexto_a, sexto_b = self.curso('Sexto A'), self.curso('Sexto B')
+        self.configurar(cursos=[sexto_a])
+        matricula = Matricula.objects.create(curso=sexto_b, estudiante=self.estudiante)
+        self.assertEqual(self.disponibles(), [])
+        self.assertEqual(self.api(self.estudiante).get('/api/estudiante/cuestionarios/').data, [])
+        self.iniciar()
+        self.assertFalse(Intento.objects.exists())   # tampoco la puede iniciar con la URL
+        respuesta = self.api(self.estudiante).post('/api/intentos/', {'cuestionario': self.cuestionario.pk},
+                                                   format='json')
+        self.assertEqual(respuesta.status_code, 409)
+        self.assertIn('otros cursos', respuesta.data['detail'])
+        matricula.curso = sexto_a   # una matrícula por período: se cambia de curso
+        matricula.save()
+        self.assertEqual(self.disponibles(), [self.cuestionario.nombre])
+
+    def test_sin_intentos_restantes_no_aparece(self):
+        for _ in range(self.cuestionario.intentos_permitidos):
+            gestion.finalizar_intento(gestion.iniciar_intento(self.cuestionario, self.estudiante))
+        self.assertEqual(self.disponibles(), [])
+
+    # ---- C2: contraseña
+    def test_contrasena_incorrecta_no_crea_el_intento_y_la_correcta_si(self):
+        self.configurar(clave='Clave-2026')
+        self.assertContains(self.client.get(reverse('cuestionarios:inicio')), 'name="clave"')
+        self.assertContains(self.iniciar(), 'pide contraseña')
+        self.assertContains(self.iniciar(clave='otra'), 'no es correcta')
+        self.assertFalse(Intento.objects.exists())
+        respuesta = self.iniciar(clave='Clave-2026')
+        self.assertEqual(Intento.objects.count(), 1)
+        self.assertTemplateUsed(respuesta, 'cuestionarios/examen.html')
+
+    def test_api_contrasena_403_si_es_incorrecta(self):
+        self.configurar(clave='Clave-2026')
+        cliente = self.api(self.estudiante)
+        respuesta = cliente.post('/api/intentos/', {'cuestionario': self.cuestionario.pk, 'clave': 'mal'},
+                                 format='json')
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertFalse(Intento.objects.exists())
+        self.assertTrue(cliente.get('/api/estudiante/cuestionarios/').data[0]['requiere_clave'])
+        respuesta = cliente.post('/api/intentos/', {'cuestionario': self.cuestionario.pk, 'clave': 'Clave-2026'},
+                                 format='json')
+        self.assertEqual(respuesta.status_code, 201)
+
+    # ---- C4: entrega idempotente
+    def test_doble_envio_deja_una_sola_entrega_con_la_misma_nota(self):
+        intento = gestion.iniciar_intento(self.cuestionario, self.estudiante)
+        self.responder_y_finalizar(intento, 'A')
+        intento.refresh_from_db()
+        nota, fin = intento.calificacion, intento.fecha_fin
+        segundo = self.responder_y_finalizar(intento, 'B')   # el segundo trae otra respuesta
+        self.assertContains(segundo, 'ya estaba registrada')
+        intento.refresh_from_db()
+        self.assertEqual((intento.calificacion, intento.fecha_fin), (nota, fin))
+        self.assertEqual(Intento.objects.count(), 1)
+        self.assertEqual(intento.respuestas.get(pregunta=self.p1).opcion.letra, 'A')
+        # El servicio y la API también devuelven la misma entrega
+        self.assertTrue(gestion.finalizar_intento(intento).ya_entregado)
+        respuesta = self.api(self.estudiante).post(f'/api/intentos/{intento.pk}/finalizar/')
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTrue(respuesta.data['ya_entregado'])
+        self.assertEqual(respuesta.data['calificacion'], nota)
+
+    def test_el_examen_deshabilita_los_botones_al_enviar(self):
+        intento = gestion.iniciar_intento(self.cuestionario, self.estudiante)
+        respuesta = self.client.get(reverse('cuestionarios:examen', args=[intento.pk]))
+        self.assertContains(respuesta, 'boton.disabled = true')
+        self.assertContains(respuesta, 'id="tiempo-restante"')   # C3: temporizador visible
+
+    # ---- C5: confirmación
+    def test_confirmacion_con_nota(self):
+        intento = gestion.iniciar_intento(self.cuestionario, self.estudiante)
+        respuesta = self.responder_y_finalizar(intento, 'A')
+        self.assertContains(respuesta, 'Entrega registrada')
+        self.assertContains(respuesta, 'Intento número')
+        self.assertContains(respuesta, '1 de 2')            # preguntas respondidas
+        self.assertContains(respuesta, 'Aprobado' if intento.cuestionario.calificacion_aprobacion <= 2.5
+                            else 'Reprobado')
+        self.assertContains(respuesta, 'Calificación')
+
+    def test_confirmacion_sin_nota_si_mostrar_resultado_esta_apagado(self):
+        self.configurar(mostrar_resultado=False)
+        intento = gestion.iniciar_intento(self.cuestionario, self.estudiante)
+        respuesta = self.responder_y_finalizar(intento, 'A')
+        self.assertContains(respuesta, 'Tu entrega fue registrada; el resultado se publicará más adelante')
+        self.assertNotContains(respuesta, 'Calificación')
+        self.assertNotContains(respuesta, 'Revisión de respuestas')
+        intento.refresh_from_db()
+        self.assertIsNotNone(intento.calificacion)            # la nota sí se guarda
+        datos = self.api(self.estudiante).get(f'/api/intentos/{intento.pk}/').data
+        self.assertIsNone(datos['calificacion'])
+        self.assertNotIn('es_correcta', datos['respuestas'][0])
+        panel = self.client.get(reverse('cuestionarios:inicio'))
+        self.assertIsNone(panel.context['mejor'])
+        self.assertContains(panel, 'Entrega registrada')
+        # El dueño sí ve la nota
+        asignar_dueno(self.cuestionario, self.docente)
+        self.como(self.docente)
+        self.assertContains(self.client.get(reverse('cuestionarios:resultado', args=[intento.pk])), 'Calificación')

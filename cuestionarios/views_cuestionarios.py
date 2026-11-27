@@ -258,9 +258,9 @@ def iniciar_intento_view(request, pk):
             return redirect('cuestionarios:examen', pk=en_curso.pk)
 
     try:
-        intento = gestion.iniciar_intento(cuestionario, request.user, ahora)
+        intento = gestion.iniciar_intento(cuestionario, request.user, ahora, clave=request.POST.get('clave', ''))
     except gestion.ReglaCuestionario as error:
-        messages.error(request, str(error))
+        messages.error(request, f'{cuestionario.nombre}: {error}')
         return redirect('cuestionarios:inicio')
     return redirect('cuestionarios:examen', pk=intento.pk)
 
@@ -299,12 +299,23 @@ def intento_responder(request, pk):
     """Guarda las respuestas del formulario (accion=guardar) o las guarda y
     finaliza el intento (accion=finalizar)."""
     intento = _intento_propio(request, pk)
+    if request.POST.get('accion') == 'finalizar':
+        # Entrega idempotente: un segundo envío (doble clic, recarga) no
+        # crea otra entrega ni recalcula la nota; lleva a la misma confirmación.
+        try:
+            gestion.guardar_respuestas(intento, request.POST)
+        except gestion.ReglaCuestionario:
+            pass  # ya terminado: sus respuestas no cambian
+        intento = gestion.finalizar_intento(intento)
+        if intento.ya_entregado:
+            messages.info(request, 'Su entrega ya estaba registrada.')
+        elif intento.estado == Intento.Estado.EXPIRADO:
+            messages.warning(request, 'Se acabó el tiempo: el intento se entregó con las respuestas guardadas.')
+        else:
+            messages.success(request, 'Entrega registrada.')
+        return redirect('cuestionarios:resultado', pk=intento.pk)
     try:
         gestion.guardar_respuestas(intento, request.POST)
-        if request.POST.get('accion') == 'finalizar':
-            gestion.finalizar_intento(intento)
-            messages.success(request, 'Intento finalizado. Esta es su calificación.')
-            return redirect('cuestionarios:resultado', pk=intento.pk)
     except gestion.ReglaCuestionario as error:
         messages.error(request, str(error))
         return redirect('cuestionarios:resultado', pk=intento.pk)
@@ -327,5 +338,12 @@ def resultado_view(request, pk):
     respuestas = list(intento.respuestas.select_related('pregunta', 'opcion').order_by('orden_presentacion'))
     for respuesta in respuestas:
         respuesta.opciones_ordenadas = gestion.opciones_en_orden(intento, respuesta.pregunta)
-    return render(request, 'cuestionarios/resultado.html', {'intento': intento, 'respuestas': respuestas})
+    mostrar_nota = acceso.nota_visible_para(request.user, intento)
+    return render(request, 'cuestionarios/resultado.html', {
+        'intento': intento, 'respuestas': respuestas,
+        'mostrar_nota': mostrar_nota,
+        # La revisión deja ver las correctas: solo si también se ve la nota
+        'mostrar_revision': mostrar_nota and intento.cuestionario.permitir_revision,
+        'respondidas': sum(1 for r in respuestas if r.opcion_id),
+    })
 
