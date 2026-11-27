@@ -2758,3 +2758,152 @@ class EstudianteEvaluacionTests(PantallasTestCase):
         asignar_dueno(self.cuestionario, self.docente)
         self.como(self.docente)
         self.assertContains(self.client.get(reverse('cuestionarios:resultado', args=[intento.pk])), 'Calificación')
+
+
+# ======================== Fase D: resultados de la evaluación (docente)
+
+class ResultadosDocenteTests(SeguridadTestCase):
+    """3 preguntas de 1 punto (2 de Lectura crítica, 1 de Razonamiento),
+    nota máxima 5, aprueba con 3, 2 intentos permitidos:
+      Ana    1 intento  3/3 -> 5,00 aprobado
+      Bruno  2 intentos 1/3 -> 1,67 y 2/3 -> 3,33 (mejor) aprobado
+      Carla  1 intento  0/3 -> 0,00 reprobado
+      Diego  1 intento EN_CURSO (no cuenta)
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.otro_docente = crear_usuario('DOC-901', cls.rol_docente)
+        cls.lectura = Categoria.objects.create(nombre='Lectura crítica')
+        cls.numeros = Categoria.objects.create(nombre='Razonamiento cuantitativo')
+        cls.preguntas = [cls.pregunta('¿Idea principal?', cls.lectura), cls.pregunta('¿Conclusión?', cls.lectura),
+                         cls.pregunta('¿2 + 2?', cls.numeros)]
+        ahora = gestion.ahora_colombia()
+        cls.cuestionario = Cuestionario.objects.create(
+            nombre='Simulacro de resultados', estado='DISPONIBLE', fecha_apertura=ahora - timedelta(days=1),
+            fecha_cierre=ahora + timedelta(days=1), tiempo_limite_minutos=60, intentos_permitidos=2,
+            calificacion_maxima=Decimal('5.00'), calificacion_aprobacion=Decimal('3.00'))
+        for orden, pregunta in enumerate(cls.preguntas, start=1):
+            CuestionarioPregunta.objects.create(cuestionario=cls.cuestionario, pregunta=pregunta, orden=orden)
+        asignar_dueno(cls.cuestionario, cls.docente)
+        cls.ana = crear_usuario('EST-7001', cls.rol_estudiante, first_name='Ana', last_name='Ruiz')
+        cls.bruno = crear_usuario('EST-7002', cls.rol_estudiante, first_name='Bruno', last_name='Paz')
+        cls.carla = crear_usuario('EST-7003', cls.rol_estudiante, first_name='Carla', last_name='Mora')
+        cls.diego = crear_usuario('EST-7004', cls.rol_estudiante, first_name='Diego', last_name='Ríos')
+        cls.presentar(cls.ana, [True, True, True])
+        cls.presentar(cls.bruno, [True, False, False])
+        cls.presentar(cls.bruno, [True, True, False])
+        cls.presentar(cls.carla, [False, False, None])
+        gestion.iniciar_intento(cls.cuestionario, cls.diego)
+
+    @classmethod
+    def pregunta(cls, enunciado, categoria):
+        pregunta = Pregunta.objects.create(categoria=categoria, tipo='MULTIPLE', enunciado=enunciado,
+                                           hash_unico=f'res-{enunciado}')
+        OpcionRespuesta.objects.create(pregunta=pregunta, letra='A', texto='Bien', es_correcta=True)
+        OpcionRespuesta.objects.create(pregunta=pregunta, letra='B', texto='Mal', es_correcta=False)
+        return pregunta
+
+    @classmethod
+    def presentar(cls, estudiante, aciertos):
+        intento = gestion.iniciar_intento(cls.cuestionario, estudiante)
+        for pregunta, correcta in zip(cls.preguntas, aciertos):
+            if correcta is not None:
+                opcion = pregunta.opciones.get(es_correcta=correcta)
+                gestion.responder_pregunta(intento, pregunta.pk, opcion.pk)
+        return gestion.finalizar_intento(intento)
+
+    def url(self, nombre='cuestionario_resultados'):
+        return reverse(f'cuestionarios:{nombre}', args=[self.cuestionario.pk])
+
+    def test_tabla_por_estudiante_con_el_mejor_intento(self):
+        self.como(self.docente)
+        respuesta = self.client.get(self.url())
+        self.assertEqual(respuesta.status_code, 200)
+        filas = {f['codigo']: f for f in respuesta.context['estudiantes']}
+        self.assertEqual((filas['EST-7001']['nota_5'], filas['EST-7001']['aprobado']), (Decimal('5.00'), True))
+        self.assertEqual((filas['EST-7002']['nota_5'], filas['EST-7002']['intentos']), (Decimal('3.33'), 2))
+        self.assertTrue(filas['EST-7002']['aprobado'])
+        self.assertEqual((filas['EST-7003']['nota_5'], filas['EST-7003']['aprobado']), (Decimal('0.00'), False))
+        self.assertEqual((filas['EST-7004']['estado'], filas['EST-7004']['nota_5']), ('En curso', None))
+        self.assertContains(respuesta, 'Por estudiante: mejor intento')
+        self.assertContains(respuesta, 'Por intento')
+
+    def test_resumen_por_estudiante_y_por_intento(self):
+        self.como(self.docente)
+        contexto = self.client.get(self.url()).context
+        self.assertEqual(contexto['por_estudiante'], {
+            'participantes': 3, 'aprobados': 2, 'reprobados': 1, 'porcentaje_aprobados': Decimal('66.7'),
+            'detalle_aprobados': '66.7 % de aprobación',
+            'promedio': Decimal('2.78'), 'minima': Decimal('0.00'), 'maxima': Decimal('5.00')})
+        por_intento = contexto['por_intento']
+        self.assertEqual((por_intento['total'], por_intento['terminados'], por_intento['en_curso'],
+                          por_intento['aprobados']), (5, 4, 1, 2))
+        # Igual que el módulo de reportes con ese cuestionario
+        self.assertEqual(por_intento, consultas.resumen(
+            consultas.intentos_base().filter(cuestionario=self.cuestionario)))
+
+    def test_distribucion_por_rangos(self):
+        self.como(self.docente)
+        barras = self.client.get(self.url()).context['distribucion']['barras']
+        self.assertEqual([(b['etiqueta'], b['cantidad']) for b in barras],
+                         [('0–1', 1), ('1–2', 0), ('2–3', 0), ('3–4', 1), ('4–5', 1)])  # el 5 va en 4–5
+
+    def test_preguntas_y_ejes_coinciden_con_lo_guardado(self):
+        self.como(self.docente)
+        contexto = self.client.get(self.url()).context
+        terminadas = RespuestaIntento.objects.filter(intento__cuestionario=self.cuestionario,
+                                                     intento__estado__in=['FINALIZADO', 'EXPIRADO'])
+        for fila in contexto['preguntas']:
+            guardadas = terminadas.filter(pregunta_id=fila['pregunta_id'])
+            self.assertEqual(fila['registradas'], guardadas.count())
+            self.assertEqual(fila['aciertos'], guardadas.filter(es_correcta=True).count())
+        # "¿2 + 2?" solo la acertó Ana: es la más fallada
+        self.assertEqual(contexto['mas_falladas'][0]['pregunta_id'], self.preguntas[2].pk)
+        ejes = {f['eje_nombre']: f for f in contexto['ejes']}
+        self.assertEqual((ejes['Lectura crítica']['aciertos'], ejes['Lectura crítica']['registradas']), (5, 8))
+        self.assertEqual((ejes['Razonamiento cuantitativo']['aciertos'],
+                          ejes['Razonamiento cuantitativo']['registradas']), (1, 4))
+        self.assertEqual(contexto['mejor_eje']['eje_nombre'], 'Lectura crítica')
+        self.assertEqual(contexto['eje_dificil']['eje_nombre'], 'Razonamiento cuantitativo')
+
+    def test_excel_con_el_formato_de_los_reportes(self):
+        self.como(self.docente)
+        respuesta = self.client.get(self.url('cuestionario_resultados_excel'))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn('Reporte_Resultados_', respuesta['Content-Disposition'])
+        libro = load_workbook(BytesIO(respuesta.content))
+        self.assertEqual(libro.sheetnames, ['Estudiantes', 'Resumen', 'Distribución', 'Preguntas', 'Ejes'])
+        hoja = libro['Estudiantes']
+        self.assertTrue(hoja['A1'].value.startswith('Reporte D · Resultados de la evaluación'))
+        self.assertIn('Cuestionario: Simulacro de resultados', hoja['A3'].value)
+        filas = [fila for fila in hoja.iter_rows(min_row=6, values_only=True) if fila[0]]
+        self.assertEqual(filas[0][1], 'EST-7001')
+        self.assertEqual(filas[0][5], 5)
+        resumen = {fila[0]: fila[1] for fila in libro['Resumen'].iter_rows(min_row=6, values_only=True)}
+        self.assertEqual(resumen['Participantes / intentos terminados'], 3)
+
+    def test_boton_resultados_en_la_lista(self):
+        self.como(self.docente)
+        self.assertContains(self.client.get(reverse('cuestionarios:cuestionario_lista')), self.url())
+
+    def test_otro_docente_y_estudiante_reciben_403_y_el_admin_entra(self):
+        for usuario in (self.otro_docente, self.estudiante):
+            self.como(usuario)
+            for nombre in ('cuestionario_resultados', 'cuestionario_resultados_excel'):
+                with self.subTest(usuario=usuario.username, nombre=nombre):
+                    self.assertEqual(self.client.get(self.url(nombre)).status_code, 403)
+        self.como(self.admin)
+        self.assertEqual(self.client.get(self.url()).status_code, 200)
+
+    def test_sin_intentos_no_falla(self):
+        ahora = gestion.ahora_colombia()
+        vacio = Cuestionario.objects.create(nombre='Vacío', fecha_apertura=ahora, fecha_cierre=ahora + timedelta(days=1),
+                                            tiempo_limite_minutos=30)
+        asignar_dueno(vacio, self.docente)
+        self.como(self.docente)
+        respuesta = self.client.get(reverse('cuestionarios:cuestionario_resultados', args=[vacio.pk]))
+        self.assertContains(respuesta, 'Todavía nadie ha presentado')
+        self.assertEqual(self.client.get(reverse('cuestionarios:cuestionario_resultados_excel',
+                                                 args=[vacio.pk])).status_code, 200)

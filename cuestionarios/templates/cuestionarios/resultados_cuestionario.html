@@ -1,0 +1,148 @@
+{% extends 'cuestionarios/base.html' %}
+{% load simulador %}
+{% block titulo %}Resultados - {{ cuestionario.nombre }}{% endblock %}
+{% block miga %}
+  {% url 'cuestionarios:cuestionario_preguntas' cuestionario.pk as url_cuestionario %}
+  {% include 'cuestionarios/componentes/_miga_paso.html' with texto=cuestionario.nombre url=url_cuestionario %}
+  {% include 'cuestionarios/componentes/_miga_paso.html' with texto="Resultados" %}
+{% endblock %}
+{% block contenido %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+  {% include 'cuestionarios/componentes/_encabezado.html' with titulo="Resultados de la evaluación" descripcion=cuestionario.nombre %}
+  <a class="btn btn-secundario" href="{% url 'cuestionarios:cuestionario_resultados_excel' cuestionario.pk %}">
+    <span class="material-symbols-outlined" aria-hidden="true">download</span> Exportar a Excel
+  </a>
+</div>
+<p class="mb-4 text-xs text-slate-500">
+  Nota de cada estudiante = su <strong>mejor intento terminado</strong> (finalizado o expirado), en escala 0 a 5.
+  Aprueba con {{ cuestionario.calificacion_aprobacion }} de {{ cuestionario.calificacion_maxima }}.
+  {% if cuestionario.configuracion.eje %}Eje: {{ cuestionario.configuracion.eje.nombre }}{% if cuestionario.configuracion.tematica %} · {{ cuestionario.configuracion.tematica }}{% endif %}.{% endif %}
+</p>
+
+{# Resumen por estudiante (mejor intento) #}
+<h2 class="etiqueta-seccion mb-2">Por estudiante: mejor intento</h2>
+<div class="grid grid-cols-2 gap-4 lg:grid-cols-6">
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Participantes" valor=por_estudiante.participantes icono="groups" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Aprobados" valor=por_estudiante.aprobados icono="check_circle" color="verde" detalle=por_estudiante.detalle_aprobados %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Reprobados" valor=por_estudiante.reprobados icono="cancel" color="rojo" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Promedio" valor=por_estudiante.promedio icono="functions" color="azul" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Nota mínima" valor=por_estudiante.minima icono="arrow_downward" color="gris" %}
+  {% include 'cuestionarios/componentes/_tarjeta_resumen.html' with etiqueta="Nota máxima" valor=por_estudiante.maxima icono="arrow_upward" color="ambar" %}
+</div>
+
+{# Indicadores por intento: los mismos del módulo de reportes #}
+<section class="tarjeta mt-4 p-4" aria-labelledby="titulo-por-intento">
+  <h2 id="titulo-por-intento" class="etiqueta-seccion mb-2">Por intento (igual que en Consultas y reportes)</h2>
+  <dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-7">
+    <div><dt class="text-xs text-slate-500">Intentos</dt><dd class="font-semibold tabular-nums">{{ por_intento.total }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Terminados</dt><dd class="font-semibold tabular-nums">{{ por_intento.terminados }}</dd></div>
+    <div><dt class="text-xs text-slate-500">En curso</dt><dd class="font-semibold tabular-nums">{{ por_intento.en_curso }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Aprobados</dt><dd class="font-semibold tabular-nums">{{ por_intento.aprobados }}{% if por_intento.porcentaje_aprobados is not None %} ({{ por_intento.porcentaje_aprobados }} %){% endif %}</dd></div>
+    <div><dt class="text-xs text-slate-500">Promedio</dt><dd class="font-semibold tabular-nums">{{ por_intento.promedio_nota_5|default_if_none:"—" }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Mínima</dt><dd class="font-semibold tabular-nums">{{ por_intento.minimo_nota_5|default_if_none:"—" }}</dd></div>
+    <div><dt class="text-xs text-slate-500">Máxima</dt><dd class="font-semibold tabular-nums">{{ por_intento.maximo_nota_5|default_if_none:"—" }}</dd></div>
+  </dl>
+</section>
+
+<div class="mt-6 grid gap-6 lg:grid-cols-5">
+  {# Tabla de estudiantes #}
+  <section class="tarjeta overflow-hidden lg:col-span-3" aria-labelledby="titulo-estudiantes">
+    <div class="tarjeta-titulo"><h2 id="titulo-estudiantes" class="text-sm font-semibold text-slate-900">Estudiantes</h2></div>
+    <div class="overflow-x-auto">
+      <table class="tabla">
+        <thead><tr><th>Estudiante</th><th>Código</th><th>Estado</th><th class="!text-right">Intentos</th><th>Fecha</th><th class="!text-right">Nota 0–5</th><th>Resultado</th></tr></thead>
+        <tbody>
+          {% for fila in estudiantes %}
+          <tr>
+            <td class="font-medium text-slate-800">{% if fila.intento_id %}<a class="hover:text-petroleo" href="{% url 'cuestionarios:resultado' fila.intento_id %}">{{ fila.nombre }}</a>{% else %}{{ fila.nombre }}{% endif %}</td>
+            <td class="text-slate-600">{{ fila.codigo }}</td>
+            <td>{% include 'cuestionarios/componentes/_badge.html' with color=fila.color_estado texto=fila.estado %}</td>
+            <td class="text-right tabular-nums">{{ fila.intentos }}</td>
+            <td class="whitespace-nowrap text-slate-500">{{ fila.fecha|date:"d/m/Y H:i"|default:"—" }}</td>
+            <td class="text-right font-semibold tabular-nums text-slate-900">{{ fila.nota_5|default_if_none:"—" }}</td>
+            <td>
+              {% if fila.aprobado is True %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Aprobado" %}
+              {% elif fila.aprobado is False %}{% include 'cuestionarios/componentes/_badge.html' with color="rojo" texto="Reprobado" %}
+              {% else %}<span class="text-slate-400">—</span>{% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7">{% include 'cuestionarios/componentes/_vacio.html' with icono="person_off" texto="Todavía nadie ha presentado esta evaluación." %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {# Distribución de notas #}
+  <section class="tarjeta p-5 lg:col-span-2" aria-labelledby="titulo-distribucion">
+    <h2 id="titulo-distribucion" class="text-sm font-semibold text-slate-900">Distribución de notas</h2>
+    <p class="mb-3 text-xs text-slate-500">Estudiantes por rango (mejor intento). El 5,0 cuenta en 4–5.</p>
+    <svg viewBox="0 0 {{ distribucion.ancho }} {{ distribucion.alto }}" class="w-full" role="img" aria-label="Distribución de notas por rango">
+      <line x1="{{ distribucion.izquierda }}" y1="{{ distribucion.base }}" x2="{{ distribucion.ancho }}" y2="{{ distribucion.base }}" stroke="#cbd5e1"/>
+      {% for barra in distribucion.barras %}
+        <rect x="{{ barra.x }}" y="{{ barra.y }}" width="{{ barra.ancho }}" height="{{ barra.alto }}" rx="3" fill="{% if barra.aprueba %}#059669{% else %}#1F4E6B{% endif %}"><title>{{ barra.etiqueta }}: {{ barra.cantidad }}</title></rect>
+        <text x="{{ barra.centro }}" y="{{ distribucion.texto_y }}" text-anchor="middle" font-size="12" fill="#475569">{{ barra.etiqueta }}</text>
+        <text x="{{ barra.centro }}" y="{{ barra.y }}" dy="-4" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">{{ barra.cantidad }}</text>
+      {% endfor %}
+    </svg>
+  </section>
+</div>
+
+<div class="mt-6 grid gap-6 lg:grid-cols-2">
+  {# Preguntas #}
+  <section class="tarjeta overflow-hidden" aria-labelledby="titulo-preguntas">
+    <div class="tarjeta-titulo"><h2 id="titulo-preguntas" class="text-sm font-semibold text-slate-900">Aciertos por pregunta</h2></div>
+    {% if mas_falladas %}
+    <div class="border-b border-slate-100 bg-red-50/60 px-5 py-3 text-sm">
+      <p class="mb-1 text-xs font-semibold uppercase tracking-wider text-red-800">Más falladas</p>
+      <ol class="list-decimal space-y-0.5 pl-5 text-red-900">
+        {% for fila in mas_falladas %}<li>{{ fila.pregunta__enunciado|truncatechars:80 }} — {{ fila.porcentaje_incorrectas }} % incorrectas</li>{% endfor %}
+      </ol>
+    </div>
+    {% endif %}
+    <div class="overflow-x-auto">
+      <table class="tabla">
+        <thead><tr><th>Pregunta</th><th>Eje</th><th class="!text-right">Aciertos</th><th class="!text-right">% aciertos</th></tr></thead>
+        <tbody>
+          {% for fila in preguntas %}
+          <tr>
+            <td class="max-w-xs text-slate-800">{{ fila.pregunta__enunciado|truncatechars:90 }}</td>
+            <td class="text-xs text-slate-500">{{ fila.eje_nombre }}</td>
+            <td class="text-right tabular-nums">{{ fila.aciertos }} / {{ fila.registradas }}</td>
+            <td class="text-right font-semibold tabular-nums">{{ fila.porcentaje|default_if_none:"—" }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4">{% include 'cuestionarios/componentes/_vacio.html' with icono="quiz" texto="Sin respuestas de intentos terminados." %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {# Ejes #}
+  <section class="tarjeta overflow-hidden" aria-labelledby="titulo-ejes">
+    <div class="tarjeta-titulo"><h2 id="titulo-ejes" class="text-sm font-semibold text-slate-900">Desempeño por eje</h2></div>
+    <div class="overflow-x-auto">
+      <table class="tabla">
+        <thead><tr><th>Eje temático</th><th class="!text-right">Aciertos</th><th class="!text-right">% aciertos</th><th></th></tr></thead>
+        <tbody>
+          {% for fila in ejes %}
+          <tr>
+            <td class="font-medium text-slate-800">{{ fila.eje_nombre }}</td>
+            <td class="text-right tabular-nums">{{ fila.aciertos }} / {{ fila.registradas }}</td>
+            <td class="text-right font-semibold tabular-nums">{{ fila.porcentaje|default_if_none:"—" }}</td>
+            <td>
+              {% if fila.es_mejor %}{% include 'cuestionarios/componentes/_badge.html' with color="verde" texto="Mejor desempeño" %}
+              {% elif fila.es_dificil %}{% include 'cuestionarios/componentes/_badge.html' with color="rojo" texto="Más difícil" %}{% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="4">{% include 'cuestionarios/componentes/_vacio.html' with icono="category" texto="Sin respuestas de intentos terminados." %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

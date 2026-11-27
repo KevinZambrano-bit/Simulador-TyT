@@ -13,11 +13,16 @@ from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, render
 from django.views.generic import TemplateView
 
+from evaluaciones import acceso
+
+from .models import Cuestionario
 from .permisos import SIN_PERMISO, ModuloRequeridoMixin, permiso_requerido, tiene_acceso
 from .reportes import consultas
-from .reportes.excel import REPORTES, exportar
+from .reportes import resultados
+from .reportes.excel import REPORTES, exportar, exportar_resultados
 from .reportes.filtros import CONSULTAS, leer_filtros, opciones
 
 POR_PAGINA = 10
@@ -113,6 +118,35 @@ def reportes_exportar(request, tipo):
     if tipo not in REPORTES:
         raise Http404('Reporte no encontrado.')
     contenido, nombre = exportar(tipo, leer_filtros(request.GET, request.user))
+    respuesta = HttpResponse(contenido, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    respuesta['Content-Disposition'] = f'attachment; filename="{nombre}"'
+    return respuesta
+
+
+# ------------------------------------------- Resultados de UNA evaluación
+
+def _cuestionario_propio(request, pk):
+    """Solo el dueño o un administrador (403 a los demás, también al
+    estudiante: ese ya lo frena permiso_requerido)."""
+    cuestionario = get_object_or_404(Cuestionario.objects.select_related('configuracion__eje'), pk=pk)
+    acceso.exigir_dueno(request.user, cuestionario)
+    return cuestionario
+
+
+@permiso_requerido('consultar_resultados')
+def resultados_cuestionario(request, pk):
+    """Resultados de la evaluación: estudiantes (mejor intento), resumen por
+    estudiante y por intento, distribución, preguntas y ejes."""
+    cuestionario = _cuestionario_propio(request, pk)
+    datos = resultados.resultados_cuestionario(cuestionario)
+    return render(request, 'cuestionarios/resultados_cuestionario.html', {
+        'cuestionario': cuestionario, 'regla': REGLA_APROBACION, **datos})
+
+
+@permiso_requerido('consultar_resultados')
+def resultados_cuestionario_exportar(request, pk):
+    cuestionario = _cuestionario_propio(request, pk)
+    contenido, nombre = exportar_resultados(cuestionario, resultados.resultados_cuestionario(cuestionario))
     respuesta = HttpResponse(contenido, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     respuesta['Content-Disposition'] = f'attachment; filename="{nombre}"'
     return respuesta

@@ -63,6 +63,7 @@
           <td class="whitespace-nowrap text-right">
             <a class="btn-icono" href="{% url 'cuestionarios:cuestionario_preguntas' cuestionario.pk %}" title="Preguntas y estado" aria-label="Preguntas de {{ cuestionario.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">checklist</span></a>
             <a class="btn-icono" href="{% url 'cuestionarios:cuestionario_editar' cuestionario.pk %}" title="Editar" aria-label="Editar {{ cuestionario.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></a>
+            {% if perms.seguridad.consultar_resultados %}<a class="btn-icono" href="{% url 'cuestionarios:cuestionario_resultados' cuestionario.pk %}" title="Resultados" aria-label="Resultados de {{ cuestionario.nombre }}"><span class="material-symbols-outlined" aria-hidden="true">insights</span></a>{% endif %}
           </td>
         </tr>
         {% empty %}

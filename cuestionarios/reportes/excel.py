@@ -185,6 +185,84 @@ def nombre_archivo(tipo, filtros, generado):
     return '_'.join(p for p in partes if p) + '.xlsx'
 
 
+# ------------------------------------------------------------- Reporte D
+
+class _SoloCuestionario:
+    """Lo que _escribir_hoja necesita de los filtros: la descripción."""
+    def __init__(self, cuestionario):
+        self.cuestionario = cuestionario
+
+    def descripcion(self):
+        return f'Cuestionario: {self.cuestionario.nombre}'
+
+
+COLUMNAS_D_ESTUDIANTES = [('Estudiante', TEXTO), ('Código', TEXTO), ('Estado', TEXTO), ('Intentos', ENTERO),
+                          ('Fecha (mejor intento)', FECHA), ('Nota 0 a 5 (mejor intento)', NOTA),
+                          ('Resultado', TEXTO)]
+COLUMNAS_D_RESUMEN = [('Indicador', TEXTO), ('Por estudiante: mejor intento', TEXTO), ('Por intento', TEXTO)]
+COLUMNAS_D_DISTRIBUCION = [('Rango de nota', TEXTO), ('Estudiantes', ENTERO)]
+COLUMNAS_D_PREGUNTAS = [('Pregunta', TEXTO), ('Eje temático', TEXTO), ('Registradas', ENTERO), ('Aciertos', ENTERO),
+                        ('Errores', ENTERO), ('Sin responder', ENTERO), ('% aciertos', PORC),
+                        ('% incorrectas', PORC)]
+COLUMNAS_D_EJES = [('Eje temático', TEXTO), ('Registradas', ENTERO), ('Aciertos', ENTERO), ('Errores', ENTERO),
+                   ('Sin responder', ENTERO), ('% aciertos', PORC), ('Marca', TEXTO)]
+
+
+def _resultado(fila):
+    if fila['aprobado'] is None:
+        return '—'
+    return 'Aprobado' if fila['aprobado'] else 'Reprobado'
+
+
+def libro_resultados(cuestionario, datos, generado):
+    alcance = _SoloCuestionario(cuestionario)
+    titulo = f'Reporte D · Resultados de la evaluación · {cuestionario.nombre}'
+    libro = Workbook()
+
+    hoja = libro.active
+    hoja.title = 'Estudiantes'
+    _escribir_hoja(hoja, titulo, alcance, generado, COLUMNAS_D_ESTUDIANTES, [
+        (f['nombre'], f['codigo'], f['estado'], f['intentos'], f['fecha'], f['nota_5'], _resultado(f))
+        for f in datos['estudiantes']])
+
+    e, i = datos['por_estudiante'], datos['por_intento']
+    hoja = libro.create_sheet('Resumen')
+    _escribir_hoja(hoja, titulo + ' · Resumen', alcance, generado, COLUMNAS_D_RESUMEN, [
+        ('Participantes / intentos terminados', e['participantes'], i['terminados']),
+        ('Aprobados', e['aprobados'], i['aprobados']),
+        ('Reprobados', e['reprobados'], i['terminados'] - i['aprobados']),
+        ('% de aprobación', _texto(e['porcentaje_aprobados']), _texto(i['porcentaje_aprobados'])),
+        ('Promedio (0 a 5)', _texto(e['promedio']), _texto(i['promedio_nota_5'])),
+        ('Nota mínima', _texto(e['minima']), _texto(i['minimo_nota_5'])),
+        ('Nota máxima', _texto(e['maxima']), _texto(i['maximo_nota_5'])),
+        ('Intentos en curso', '—', i['en_curso']),
+    ])
+
+    hoja = libro.create_sheet('Distribución')
+    _escribir_hoja(hoja, titulo + ' · Distribución de notas (mejor intento)', alcance, generado,
+                   COLUMNAS_D_DISTRIBUCION, [(b['etiqueta'], b['cantidad']) for b in datos['distribucion']['barras']])
+
+    hoja = libro.create_sheet('Preguntas')
+    _escribir_hoja(hoja, titulo + ' · Aciertos por pregunta', alcance, generado, COLUMNAS_D_PREGUNTAS, [
+        (f['pregunta__enunciado'], f['eje_nombre'], f['registradas'], f['aciertos'], f['errores'],
+         f['sin_responder'], f['porcentaje'], f['porcentaje_incorrectas']) for f in datos['preguntas']])
+
+    hoja = libro.create_sheet('Ejes')
+    _escribir_hoja(hoja, titulo + ' · Desempeño por eje', alcance, generado, COLUMNAS_D_EJES, [
+        (f['eje_nombre'], f['registradas'], f['aciertos'], f['errores'], f['sin_responder'], f['porcentaje'],
+         'Mejor desempeño' if f.get('es_mejor') else 'Más difícil' if f.get('es_dificil') else '')
+        for f in datos['ejes']])
+    return libro
+
+
+def exportar_resultados(cuestionario, datos, generado=None):
+    """(contenido .xlsx, nombre) de la pantalla Resultados de la evaluación."""
+    generado = generado or ahora_colombia()
+    contenido = BytesIO()
+    libro_resultados(cuestionario, datos, generado).save(contenido)
+    return contenido.getvalue(), f'Reporte_Resultados_{_parte(cuestionario.nombre)}_{generado:%Y%m%d}.xlsx'
+
+
 def exportar(tipo, filtros, generado=None):
     """(contenido .xlsx, nombre de archivo). tipo: 'A', 'B' o 'C'."""
     generado = generado or ahora_colombia()
