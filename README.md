@@ -432,3 +432,83 @@ python manage.py preparar_demo_e2e --limpiar # borra solo lo marcado por ese com
 Contraseñas en `.env`: `DEMO_CLAVE_E2E_DOCENTE` y `DEMO_CLAVE_E2E_ESTUDIANTE`.
 Recorrido paso a paso: `docs/GUION_PRUEBA_E2E.md`. Registro de resultados:
 `docs/REGISTRO_PRUEBAS.md`.
+
+## API REST y documentación (Swagger)
+
+| Documentación | URL |
+|---|---|
+| Swagger UI | `/api/docs/` |
+| ReDoc | `/api/redoc/` |
+| Esquema OpenAPI | `/api/schema/` |
+
+En Swagger: `POST /api/token/` con `username` y `password`, copie el `access`, pulse **Authorize** y péguelo.
+
+| Método | Ruta | Permiso |
+|---|---|---|
+| GET | `/api/simulacros/` | Estudiante: los que puede presentar. Docente: los suyos. Administrador: todos |
+| GET | `/api/preguntas/` | `gestionar_preguntas` (docente / administrador) |
+| PATCH | `/api/preguntas/{id}/` | `gestionar_preguntas` |
+| POST | `/api/intentos/` | `presentar_evaluaciones` (estudiante) |
+| GET | `/api/resultados/` | Estudiante: los suyos. Docente: los de sus cuestionarios. Administrador: todos |
+| GET | `/api/reportes/` | `consultar_resultados` (docente: sus cuestionarios) |
+
+Validar el esquema: `python manage.py spectacular --validate --fail-on-warn --file schema.yml`.
+
+## Despliegue (Vercel + MariaDB en la nube)
+
+### 1. Base de datos en la nube (MariaDB Cloud u otro servicio administrado)
+
+1. Cree un servicio MariaDB y una base vacía (por ejemplo `simulador_tyt`). Anote host, puerto, usuario y contraseña.
+2. Permita conexiones desde cualquier IP (Vercel no tiene IP fija) y deje TLS activo.
+3. Exporte la base local (local, con MariaDB encendido):
+   ```bash
+   python manage.py exportar_bd_nube        # escribe deploy/bd_nube.sql (no se sube a git)
+   ```
+   El script trae tablas, datos ficticios de la demostración, vistas y triggers. No incluye `DEFINER`, `CREATE DATABASE` ni `USE`.
+4. Cárguelo en la base de la nube:
+   ```bash
+   mysql --ssl -h <host> -P <puerto> -u <usuario> -p <base> < deploy/bd_nube.sql
+   ```
+5. Compruebe la conexión desde su equipo, apuntando las variables a la nube (en `.env` o en la terminal):
+   ```bash
+   # DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME de la nube y DB_SSL=true
+   python manage.py migrate          # solo si faltara alguna migración
+   python manage.py verificar_bd     # SELECT 1, versión, TLS y filas por tabla
+   ```
+
+### 2. Vercel
+
+1. Importe el repositorio en Vercel. Detecta Django por `manage.py` y usa `config.wsgi.application`.
+   - Instala `requirements.txt` (driver **PyMySQL**, Python puro).
+   - Usa Python 3.14 (`.python-version`).
+   - Ejecuta `collectstatic` y publica `STATIC_ROOT` en su CDN.
+2. En **Settings → Environment Variables** cree las variables de la tabla de abajo.
+3. Despliegue. La página de inicio debe pedir el acceso. Swagger queda en `https://<su-proyecto>.vercel.app/api/docs/`.
+
+| Variable | Valor |
+|---|---|
+| `SECRET_KEY` | Cadena larga y aleatoria (obligatoria con `DEBUG=False`) |
+| `JWT_SIGNING_KEY` | Otra cadena larga y aleatoria (obligatoria) |
+| `DEBUG` | `False` (es el valor por defecto en Vercel) |
+| `ALLOWED_HOSTS` | Su dominio propio, si tiene; `.vercel.app` se agrega solo |
+| `CSRF_TRUSTED_ORIGINS` | `https://<su-proyecto>.vercel.app` (y el dominio propio) |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Los de la base en la nube |
+| `DB_SSL` | `true` |
+| `DB_SSL_CA` | Opcional: certificado del proveedor (por defecto, el de `certifi`) |
+
+Con `DEBUG=False` el sitio activa:
+- `SECURE_PROXY_SSL_HEADER`;
+- `SECURE_SSL_REDIRECT`;
+- `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` y cookies JWT `Secure`.
+
+La zona horaria sigue en `America/Bogota`, con `USE_TZ = False` y `SET time_zone = '-05:00'` en cada conexión.
+
+### Cuentas de prueba
+
+Las crean `crear_roles --demo`, `cargar_datos_reportes` y `preparar_demo_e2e`. Las contraseñas están en las variables `DEMO_CLAVE_*` del `.env` (ver `.env.example`); no se escriben aquí.
+
+| Usuario | Rol |
+|---|---|
+| ADM-001 | Administrador |
+| DOC-014, DOC-090, DOC-DEMO | Docente Evaluador |
+| EST-2031, EST-3001 a EST-3008, EST-E2E-1 a EST-E2E-4 | Estudiante |

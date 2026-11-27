@@ -3564,3 +3564,131 @@ class ApiParcialTests(PantallasTestCase):
         with tempfile.TemporaryDirectory() as carpeta:
             call_command('spectacular', '--validate', '--fail-on-warn', '--file', str(Path(carpeta) / 'schema.yml'),
                          stdout=StringIO(), stderr=StringIO())
+
+
+# ======================== Parcial final: listo para producción (Vercel + MariaDB en la nube)
+
+class VerificarBdTests(TestCase):
+
+    def test_muestra_conexion_y_filas_sin_contrasena(self):
+        Categoria.objects.create(nombre='Inglés')
+        salida = StringIO()
+        call_command('verificar_bd', stdout=salida)
+        texto = salida.getvalue()
+        self.assertIn('SELECT 1            1', texto)
+        self.assertIn('categorias', texto)
+        self.assertIn('La base responde correctamente', texto)
+        clave = settings.DATABASES['default'].get('PASSWORD')
+        if clave:
+            self.assertNotIn(clave, texto)
+
+
+class ExportacionNubeTests(SimpleTestCase):
+
+    def test_quita_definer_y_seguridad_definer(self):
+        from .exportacion_sql import limpiar_sql, problemas
+        trigger = ('CREATE DEFINER=`root`@`localhost` TRIGGER trg_intentos_bi BEFORE INSERT ON intentos '
+                   'FOR EACH ROW BEGIN SET NEW.numero_intento = 1; END')
+        limpio = limpiar_sql(trigger)
+        self.assertTrue(limpio.startswith('CREATE TRIGGER trg_intentos_bi'))
+        vista = "CREATE ALGORITHM=UNDEFINED DEFINER=`admin`@`%` SQL SECURITY DEFINER VIEW v AS SELECT 1"
+        self.assertEqual(limpiar_sql(vista), 'CREATE ALGORITHM=UNDEFINED SQL SECURITY INVOKER VIEW v AS SELECT 1')
+        tabla = 'CREATE TABLE t (a int) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci'
+        self.assertIn('utf8mb4_unicode_ci', limpiar_sql(tabla))
+        self.assertEqual(problemas(limpio + ';'), [])
+        self.assertEqual(problemas(trigger), ['DEFINER'])
+        self.assertEqual(problemas('CREATE DATABASE x;\nUSE x;'), ['CREATE/DROP DATABASE o USE'])
+
+    def test_literales_seguros(self):
+        from .exportacion_sql import insert, literal
+        self.assertEqual(literal(None), 'NULL')
+        self.assertEqual(literal(True), '1')
+        self.assertEqual(literal(Decimal('4.50')), '4.50')
+        self.assertEqual(literal("D'Artagnan \\ fin"), "'D\\'Artagnan \\\\ fin'")
+        self.assertEqual(literal('línea\notra'), "'línea\\notra'")
+        self.assertEqual(literal(datetime(2026, 11, 27, 9, 30)), "'2026-11-27 09:30:00'")
+        self.assertEqual(literal(b'\x01\xff'), '0x01ff')
+        self.assertEqual(insert('categorias', ['id', 'nombre'], [(1, 'Inglés')]),
+                         "INSERT INTO `categorias` (`id`, `nombre`) VALUES\n(1, 'Inglés');")
+
+    def test_el_comando_exige_mysql(self):
+        from django.db import connection
+        if connection.vendor == 'mysql':
+            self.skipTest('Con MariaDB se prueba la exportación real en ExportacionNubeMariaDBTests.')
+        with self.assertRaisesMessage(CommandError, 'Solo funciona con MySQL/MariaDB'):
+            call_command('exportar_bd_nube', stdout=StringIO())
+
+
+class ExportacionNubeMariaDBTests(TestCase):
+
+    def test_exporta_sin_definer_ni_create_database(self):
+        from django.db import connection
+        if connection.vendor != 'mysql':
+            self.skipTest('Requiere MariaDB.')
+        import tempfile
+        Categoria.objects.create(nombre="Inglés d'ejemplo")
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = Path(carpeta) / 'bd.sql'
+            call_command('exportar_bd_nube', '--salida', str(ruta), stdout=StringIO())
+            script = ruta.read_text(encoding='utf-8')
+        self.assertNotIn('DEFINER=', script)
+        self.assertNotRegex(script, r'(?im)^\s*(CREATE DATABASE|DROP DATABASE|USE )')
+        self.assertIn('CREATE TABLE `categorias`', script)
+        self.assertIn("Inglés d\\'ejemplo", script)
+        self.assertLess(script.index('INSERT INTO'), script.index('DELIMITER $$'))  # triggers después de los datos
+
+
+class ConfiguracionProduccionTests(SimpleTestCase):
+    """Carga config/settings.py en otro proceso con variables como las de Vercel."""
+
+    def ajustes(self, **variables):
+        import json
+        import os
+        import subprocess
+        import sys
+        entorno = {k: v for k, v in os.environ.items()
+                   if not k.startswith(('DB_', 'DEBUG', 'DJANGO_', 'SECRET_KEY', 'ALLOWED_HOSTS', 'CSRF_', 'VERCEL'))}
+        entorno.update({'JWT_SIGNING_KEY': 'clave-jwt-de-prueba', 'PYTHONIOENCODING': 'utf-8', **variables})
+        codigo = (
+            'import json, sys; sys.modules["dotenv"] = type(sys)("dotenv"); '
+            'sys.modules["dotenv"].load_dotenv = lambda *a, **k: None; '
+            'from config import settings as s; d = s.DATABASES["default"]; '
+            'print(json.dumps({"DEBUG": s.DEBUG, "HOSTS": s.ALLOWED_HOSTS, "CSRF": s.CSRF_TRUSTED_ORIGINS, '
+            '"SSL": d["OPTIONS"].get("ssl"), "INIT": d["OPTIONS"]["init_command"], "HOST": d["HOST"], '
+            '"REDIRECT": getattr(s, "SECURE_SSL_REDIRECT", False), "PROXY": getattr(s, "SECURE_PROXY_SSL_HEADER", None), '
+            '"SESSION": getattr(s, "SESSION_COOKIE_SECURE", False), "CSRF_SEC": getattr(s, "CSRF_COOKIE_SECURE", False), '
+            '"JWT_SEC": s.JWT_COOKIE_SECURE, "TZ": s.TIME_ZONE, "USE_TZ": s.USE_TZ, '
+            '"STATIC_ROOT": str(s.STATIC_ROOT)}))')
+        resultado = subprocess.run([sys.executable, '-c', codigo], cwd=settings.BASE_DIR, env=entorno,
+                                   capture_output=True, text=True, encoding='utf-8')
+        return resultado.returncode, (json.loads(resultado.stdout) if resultado.returncode == 0 else resultado.stderr)
+
+    def test_en_vercel_debug_es_false_y_todo_es_seguro(self):
+        codigo, datos = self.ajustes(VERCEL='1', VERCEL_URL='simulador-tyt.vercel.app', SECRET_KEY='clave-de-prueba',
+                                     DB_HOST='nube.ejemplo.com', DB_SSL='true',
+                                     CSRF_TRUSTED_ORIGINS='https://simulador.ejemplo.com')
+        self.assertEqual(codigo, 0, datos)
+        self.assertFalse(datos['DEBUG'])
+        self.assertIn('.vercel.app', datos['HOSTS'])
+        self.assertIn('https://simulador-tyt.vercel.app', datos['CSRF'])
+        self.assertIn('https://simulador.ejemplo.com', datos['CSRF'])
+        self.assertTrue(datos['SSL']['ca'].endswith('.pem'))
+        self.assertEqual(datos['HOST'], 'nube.ejemplo.com')
+        self.assertEqual(datos['PROXY'], ['HTTP_X_FORWARDED_PROTO', 'https'])
+        for clave in ('REDIRECT', 'SESSION', 'CSRF_SEC', 'JWT_SEC'):
+            self.assertTrue(datos[clave], clave)
+        self.assertEqual((datos['TZ'], datos['USE_TZ'], datos['INIT']),
+                         ('America/Bogota', False, "SET time_zone = '-05:00'"))
+        self.assertTrue(datos['STATIC_ROOT'].endswith('staticfiles'))
+
+    def test_sin_secret_key_en_produccion_no_arranca(self):
+        codigo, error = self.ajustes(VERCEL='1')
+        self.assertNotEqual(codigo, 0)
+        self.assertIn('SECRET_KEY', error)
+
+    def test_local_sin_ssl_y_con_debug(self):
+        codigo, datos = self.ajustes(DEBUG='True')
+        self.assertEqual(codigo, 0, datos)
+        self.assertTrue(datos['DEBUG'])
+        self.assertIsNone(datos['SSL'])
+        self.assertFalse(datos['JWT_SEC'])

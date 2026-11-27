@@ -1,0 +1,4 @@
+# Opcional, solo en desarrollo: driver en C (más rápido). No se usa en Vercel.
+# config/__init__.py instala PyMySQL como MySQLdb de todas formas.
+-r requirements.txt
+mysqlclient==2.3.0

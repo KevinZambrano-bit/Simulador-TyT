@@ -2,6 +2,11 @@ Django==5.2.17
 djangorestframework==3.18.3
 djangorestframework-simplejwt==5.5.1
 drf-spectacular==0.28.0
-mysqlclient==2.3.0
+# Driver MySQL/MariaDB en Python puro (funciona en Vercel; ver config/__init__.py)
+PyMySQL==1.1.1
+# Certificados raíz para la conexión TLS con MariaDB en la nube (DB_SSL=true)
+certifi==2026.11.20
+# Respaldo para servir /static/ (en Vercel lo sirve su CDN)
+whitenoise==6.8.2
 openpyxl==3.1.5
 python-dotenv==1.2.4

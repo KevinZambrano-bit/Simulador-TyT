@@ -2,3 +2,11 @@ venv/
 .env
 __pycache__/
 *.pyc
+
+# Producción: estáticos que genera collectstatic (Vercel los genera en su build)
+staticfiles/
+# Exportación de la base para la nube (deploy/bd_nube.sql) y volcados SQL de datos
+deploy/
+*.sql
+# Vercel CLI
+.vercel/

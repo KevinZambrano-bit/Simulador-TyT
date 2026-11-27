@@ -19,21 +19,46 @@ from dotenv import load_dotenv
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Lee las variables del archivo .env (no se sube a Moodle ni al repositorio)
+# Lee las variables del archivo .env (no se sube a Moodle ni al repositorio).
+# En Vercel no hay .env: las variables se configuran en el proyecto.
 load_dotenv(BASE_DIR / '.env')
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+def entorno(nombre, por_defecto='', *alternativos):
+    """Variable de entorno; acepta nombres anteriores (DJANGO_*) como respaldo."""
+    for clave in (nombre, *alternativos):
+        valor = os.getenv(clave)
+        if valor not in (None, ''):
+            return valor
+    return por_defecto
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv('DJANGO_SECRET_KEY', 'clave-solo-para-desarrollo')
+
+def lista(texto):
+    return [parte.strip() for parte in texto.split(',') if parte.strip()]
+
+
+# Vercel define VERCEL=1 en sus funciones: ahí DEBUG es False salvo que se pida
+EN_VERCEL = bool(os.getenv('VERCEL'))
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DJANGO_DEBUG', 'True') == 'True'
+DEBUG = entorno('DEBUG', 'False' if EN_VERCEL else 'True', 'DJANGO_DEBUG').lower() in ('true', '1', 'yes')
 
-# Con DEBUG = False hay que decir desde qué nombres se sirve el sitio
-ALLOWED_HOSTS = os.getenv('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost').split(',')
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = entorno('SECRET_KEY', '', 'DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    if not DEBUG:
+        from django.core.exceptions import ImproperlyConfigured
+        raise ImproperlyConfigured('Falta la variable de entorno SECRET_KEY.')
+    SECRET_KEY = 'clave-solo-para-desarrollo'
+
+# Con DEBUG = False hay que decir desde qué nombres se sirve el sitio.
+# En Vercel se agrega el dominio que asigna la plataforma (VERCEL_URL).
+ALLOWED_HOSTS = lista(entorno('ALLOWED_HOSTS', '127.0.0.1,localhost', 'DJANGO_ALLOWED_HOSTS'))
+if EN_VERCEL:
+    ALLOWED_HOSTS += ['.vercel.app'] + lista(os.getenv('VERCEL_URL', ''))
+CSRF_TRUSTED_ORIGINS = lista(entorno('CSRF_TRUSTED_ORIGINS', ''))
+if EN_VERCEL and os.getenv('VERCEL_URL'):
+    CSRF_TRUSTED_ORIGINS.append(f"https://{os.getenv('VERCEL_URL')}")
 
 
 # Application definition
@@ -61,6 +86,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Respaldo para servir /static/ (en Vercel lo sirve su CDN tras collectstatic)
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -97,6 +124,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+# Driver: PyMySQL (Python puro, funciona en Vercel), ver config/__init__.py.
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',
@@ -105,6 +133,8 @@ DATABASES = {
         'PASSWORD': os.getenv('DB_PASSWORD', ''),
         'HOST': os.getenv('DB_HOST', '127.0.0.1'),
         'PORT': os.getenv('DB_PORT', '3306'),
+        # Vercel crea una función por petición: no conviene dejar conexiones abiertas
+        'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '0')),
         'OPTIONS': {
             'charset': 'utf8mb4',
             # La sesion usa la hora de Colombia, igual que NOW() en los triggers
@@ -117,6 +147,12 @@ DATABASES = {
         },
     }
 }
+
+# MariaDB en la nube: TLS con verificación del certificado (CA de certifi) y
+# del nombre del servidor. DB_SSL_CA permite usar el certificado del proveedor.
+if os.getenv('DB_SSL', 'false').lower() in ('true', '1', 'yes'):
+    import certifi
+    DATABASES['default']['OPTIONS']['ssl'] = {'ca': os.getenv('DB_SSL_CA') or certifi.where()}
 
 # Las tablas de `cuestionarios` tienen managed = False. Este runner las crea
 # en la base de pruebas a partir de los modelos (ver config/test_runner.py).
@@ -241,6 +277,19 @@ USE_TZ = False
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = "static/"
+# collectstatic copia aquí los archivos; Vercel los publica en su CDN
+STATIC_ROOT = BASE_DIR / "staticfiles"
+
+
+# ------------------------------------------------------------ producción
+# Detrás del proxy de Vercel la petición llega por HTTP con X-Forwarded-Proto
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = entorno('SECURE_SSL_REDIRECT', 'True').lower() in ('true', '1', 'yes')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_HSTS_SECONDS = int(entorno('SECURE_HSTS_SECONDS', '0'))
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
