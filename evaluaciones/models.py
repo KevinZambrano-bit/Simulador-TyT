@@ -67,3 +67,16 @@ class DetallePregunta(models.Model):
 
     def __str__(self):
         return f'Pregunta #{self.pregunta_id}: {self.get_dificultad_display() or "sin dificultad"}'
+
+    @classmethod
+    def de(cls, pregunta):
+        """Dificultad guardada ('BAJA', 'MEDIA', 'ALTA') o ''."""
+        return cls.objects.filter(pregunta=pregunta).values_list('dificultad', flat=True).first() or ''
+
+    @classmethod
+    def guardar(cls, pregunta, dificultad):
+        """Guarda la dificultad; vacía borra el detalle (queda "sin indicar")."""
+        if dificultad:
+            cls.objects.update_or_create(pregunta=pregunta, defaults={'dificultad': dificultad})
+        else:
+            cls.objects.filter(pregunta=pregunta).delete()

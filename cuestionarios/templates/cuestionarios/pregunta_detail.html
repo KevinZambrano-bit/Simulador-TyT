@@ -57,6 +57,7 @@
       <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Categoría</dt><dd class="text-right text-slate-800">{{ pregunta.categoria }}</dd></div>
       <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Tipo</dt><dd class="text-slate-800">{{ pregunta.get_tipo_display }}</dd></div>
       <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Puntaje</dt><dd class="font-semibold text-slate-900">{{ pregunta.puntaje }}</dd></div>
+      <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Dificultad</dt><dd class="text-slate-800">{{ dificultad|default:"Sin indicar" }}</dd></div>
       <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">En cuestionarios</dt><dd class="text-slate-800">{{ num_cuestionarios }}</dd></div>
       <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Respuestas</dt><dd class="text-slate-800">{{ num_respuestas }}</dd></div>
       <div class="flex justify-between gap-4 px-5 py-2.5"><dt class="text-slate-500">Creada</dt><dd class="text-slate-800">{{ pregunta.fecha_creacion|date:"d/m/Y H:i" }}</dd></div>

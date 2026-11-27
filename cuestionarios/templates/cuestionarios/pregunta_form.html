@@ -29,7 +29,7 @@
     <div class="tarjeta-titulo"><h2 class="text-sm font-semibold text-slate-900">Pregunta</h2></div>
     <div class="grid gap-4 p-6 md:grid-cols-3">
       {% for campo in form %}
-        <div class="{% if campo.name == 'categoria' or campo.name == 'tipo' or campo.name == 'puntaje' %}{% else %}md:col-span-3{% endif %}">
+        <div class="{% if campo.name == 'categoria' or campo.name == 'tipo' or campo.name == 'puntaje' or campo.name == 'dificultad' %}{% else %}md:col-span-3{% endif %}">
           {% include 'cuestionarios/componentes/_campo.html' %}
         </div>
       {% endfor %}

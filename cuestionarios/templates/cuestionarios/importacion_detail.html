@@ -84,7 +84,7 @@
               <p class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-slate-500">
                 {{ fila.resumen.categoria|default:"(sin categoría)" }}
                 {% if fila.resumen.categoria_nueva %}<span class="badge badge-azul">categoría nueva</span>{% endif %}
-                · {{ fila.resumen.tipo|default:"(sin tipo)" }} · respuesta: {{ fila.resumen.respuesta|default:"—" }}
+                · {{ fila.resumen.tipo|default:"(sin tipo)" }} · respuesta: {{ fila.resumen.respuesta|default:"—" }}{% if fila.resumen.dificultad %} · dificultad: {{ fila.resumen.dificultad }}{% endif %}
               </p>
             {% elif fila.pregunta %}
               {# Historial: la pregunta ya está en el banco #}

@@ -10,6 +10,8 @@ muestra como error del formulario.
 from django import forms
 from django.forms import BaseInlineFormSet, inlineformset_factory
 
+from evaluaciones.models import DetallePregunta
+
 from .models import Categoria, Cuestionario, OpcionRespuesta, Pregunta
 from .utils import LETRAS
 from .validaciones import validar_enunciado, validar_opciones, validar_puntaje
@@ -59,6 +61,11 @@ class CategoriaForm(EstiloMixin, forms.ModelForm):
 
 
 class PreguntaForm(EstiloMixin, forms.ModelForm):
+    # No es columna de la tabla preguntas: se guarda en detalles_pregunta
+    dificultad = forms.ChoiceField(
+        label='Dificultad (opcional)', required=False,
+        choices=[('', 'Sin indicar')] + list(DetallePregunta.Dificultad.choices))
+
     class Meta:
         model = Pregunta
         fields = ['categoria', 'tipo', 'texto_base', 'enunciado', 'retroalimentacion', 'puntaje']
@@ -92,6 +99,8 @@ class PreguntaForm(EstiloMixin, forms.ModelForm):
             categorias = categorias | Categoria.objects.filter(pk=self.instance.categoria_id)
         self.fields['categoria'].queryset = categorias.distinct()
         self.fields['categoria'].empty_label = 'Seleccione...'
+        if self.instance.pk:
+            self.fields['dificultad'].initial = DetallePregunta.de(self.instance)
 
     def clean_enunciado(self):
         # Regla compartida con la importación (validaciones.py)

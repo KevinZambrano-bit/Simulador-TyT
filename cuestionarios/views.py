@@ -30,6 +30,7 @@ from django.views.decorators.http import require_POST
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from evaluaciones import acceso
+from evaluaciones.models import DetallePregunta
 
 from .forms import CategoriaForm, ImportarForm, OpcionFormSet, PreguntaForm
 from .importador import ErrorArchivo, clasificar_filas, confirmar_importacion, contar, crear_plantilla, leer_excel
@@ -174,6 +175,8 @@ class PreguntaDetailView(ModuloRequeridoMixin, DetailView):
         contexto = super().get_context_data(**kwargs)
         contexto['num_cuestionarios'] = self.object.items_cuestionario.count()
         contexto['num_respuestas'] = self.object.respuestas.count()
+        dificultad = DetallePregunta.de(self.object)
+        contexto['dificultad'] = DetallePregunta.Dificultad(dificultad).label if dificultad else ''
         return contexto
 
 
@@ -286,6 +289,7 @@ class PreguntaGuardarMixin(ModuloRequeridoMixin):
         OpcionRespuesta.objects.filter(                                           # paso 5
             pregunta=pregunta, letra=formset.letra_correcta
         ).update(es_correcta=True)
+        DetallePregunta.guardar(pregunta, form.cleaned_data.get('dificultad'))  # tabla propia
         return pregunta
 
 
@@ -476,8 +480,10 @@ def importacion_confirmar(request, pk):
         return redirect('cuestionarios:importacion_detalle', pk=pk)
 
     request.session.pop(clave, None)
-    messages.success(request, f'Importación confirmada: {resumen["creadas"]} pregunta(s) nueva(s) en el banco y '
-                              f'{resumen["relacionadas"]} agregada(s) al cuestionario.')
+    importacion = Importacion.objects.select_related('cuestionario').get(pk=pk)
+    messages.success(request, f'Importación confirmada: {resumen["creadas"]} pregunta(s) nueva(s) en el banco. '
+                              f'{resumen["relacionadas"]} preguntas vinculadas a "{importacion.cuestionario.nombre}" '
+                              f'(ahora tiene {resumen["total_cuestionario"]}).')
     return redirect('cuestionarios:importacion_detalle', pk=pk)
 
 

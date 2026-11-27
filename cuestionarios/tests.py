@@ -38,7 +38,7 @@ from .models import (
 )
 from seguridad.models import RolSistema
 from academico.models import Curso, Matricula, PeriodoAcademico
-from evaluaciones.models import ConfiguracionCuestionario
+from evaluaciones.models import ConfiguracionCuestionario, DetallePregunta
 from .management.commands.cargar_datos_reportes import GRUPO_DEMO, MARCA as MARCA_DEMO
 from .reportes import consultas
 from .reportes.filtros import leer_filtros
@@ -2907,3 +2907,84 @@ class ResultadosDocenteTests(SeguridadTestCase):
         self.assertContains(respuesta, 'Todavía nadie ha presentado')
         self.assertEqual(self.client.get(reverse('cuestionarios:cuestionario_resultados_excel',
                                                  args=[vacio.pk])).status_code, 200)
+
+
+# ======================== Fase B: plantilla, dificultad y mensaje de confirmación
+
+class PlantillaDificultadTests(ImportacionTestCase):
+
+    def test_plantilla_con_preguntas_e_instrucciones_completas(self):
+        respuesta = self.client.get(reverse('cuestionarios:descargar_plantilla'))
+        libro = load_workbook(BytesIO(respuesta.content))
+        self.assertEqual(libro.sheetnames, ['Preguntas', 'Instrucciones'])
+        encabezados = [celda.value for celda in libro['Preguntas'][1]]
+        self.assertEqual(encabezados[-1], 'dificultad')
+        self.assertEqual(len(list(libro['Preguntas'].iter_rows(min_row=2, values_only=True))), 1)  # fila de ejemplo
+        texto = ' '.join(str(v) for fila in libro['Instrucciones'].iter_rows(values_only=True) for v in fila if v)
+        for esperado in ('MULTIPLE o VERDADERO_FALSO', 'A, B, C o D', 'SOLO A y B', 'mayor que 0',
+                         'BAJA, MEDIA o ALTA', 'Duplicados', 'JUSTIFICACIÓN'):
+            with self.subTest(esperado=esperado):
+                self.assertIn(esperado, texto)
+
+    def test_la_fila_de_ejemplo_de_la_plantilla_es_valida(self):
+        from .importador import crear_plantilla
+        contenido = BytesIO()
+        crear_plantilla().save(contenido)
+        importacion = self.subir_y_obtener_archivo(SimpleUploadedFile('plantilla.xlsx', contenido.getvalue()))
+        self.assertEqual(importacion.filas_validas, 1)
+
+    def subir_y_obtener_archivo(self, archivo):
+        self.subir(archivo)
+        return Importacion.objects.latest('id')
+
+    def test_dificultad_valida_se_guarda_y_la_invalida_se_rechaza(self):
+        importacion = self.subir_y_obtener([
+            fila_excel(pregunta='¿Cuánto es 3 + 3?', a='5', b='6', c='', d='', respuesta='B') + ['alta'],   # 2
+            fila_excel(pregunta='¿Cuánto es 4 + 4?', a='7', b='8', c='', d='', respuesta='B') + [''],       # 3
+            fila_excel(pregunta='¿Cuánto es 5 + 5?', a='9', b='10', c='', d='', respuesta='B') + ['DIFICIL'],  # 4
+        ])
+        resultados = self.resultados(importacion)
+        self.assertEqual(resultados[2][0], 'VALIDA')
+        self.assertEqual(resultados[3][0], 'VALIDA')
+        self.assertEqual(resultados[4][0], 'ERROR')
+        self.assertIn('dificultad: "DIFICIL" no es válida; use BAJA, MEDIA o ALTA', resultados[4][1])
+        self.confirmar(importacion)
+        self.assertEqual(DetallePregunta.de(Pregunta.objects.get(enunciado='¿Cuánto es 3 + 3?')), 'ALTA')
+        self.assertEqual(DetallePregunta.de(Pregunta.objects.get(enunciado='¿Cuánto es 4 + 4?')), '')
+        # Visible en el detalle de la pregunta (el docente tiene gestionar_preguntas)
+        pregunta = Pregunta.objects.get(enunciado='¿Cuánto es 3 + 3?')
+        self.assertContains(self.client.get(reverse('cuestionarios:pregunta_detalle', args=[pregunta.pk])), 'Alta')
+
+    def test_confirmar_dice_cuantas_se_vincularon_y_cuantas_tiene(self):
+        importacion = self.subir_y_obtener([
+            fila_excel(pregunta='¿Cuánto es 6 + 6?', a='11', b='12', c='', d='', respuesta='B'),
+            fila_excel(pregunta='¿Cuánto es 10 - 3?', a='5', b='6', c='7', d='', respuesta='A'),  # del banco
+        ])
+        respuesta = self.confirmar(importacion)
+        # Tenía 1 (en_banco); se vinculan 2 -> ahora tiene 3
+        self.assertContains(respuesta, '2 preguntas vinculadas a &quot;Simulacro&quot; (ahora tiene 3)')  # comillas escapadas en HTML
+        self.assertEqual(self.cuestionario.items.count(), 3)
+
+
+class DificultadFormularioTests(BancoPreguntasTestCase):
+
+    def test_formulario_manual_guarda_cambia_y_quita_la_dificultad(self):
+        datos = datos_pregunta(self.categoria)
+        respuesta = self.client.post(reverse('cuestionarios:pregunta_crear'), {**datos, 'dificultad': 'MEDIA'})
+        pregunta = Pregunta.objects.get()
+        self.assertRedirects(respuesta, reverse('cuestionarios:pregunta_detalle', args=[pregunta.pk]))
+        self.assertEqual(DetallePregunta.de(pregunta), 'MEDIA')
+        url = reverse('cuestionarios:pregunta_editar', args=[pregunta.pk])
+        self.assertEqual(self.client.get(url).context['form']['dificultad'].value(), 'MEDIA')
+        editar = datos_pregunta(self.categoria, existentes=pregunta.opciones.order_by('letra'))
+        self.client.post(url, {**editar, 'dificultad': ''})
+        self.assertEqual(DetallePregunta.de(pregunta), '')
+        self.assertContains(self.client.get(reverse('cuestionarios:pregunta_detalle', args=[pregunta.pk])),
+                            'Sin indicar')
+
+    def test_dificultad_invalida_en_el_formulario(self):
+        respuesta = self.client.post(reverse('cuestionarios:pregunta_crear'),
+                                     {**datos_pregunta(self.categoria), 'dificultad': 'EXTREMA'})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn('dificultad', respuesta.context['form'].errors)
+        self.assertFalse(Pregunta.objects.exists())

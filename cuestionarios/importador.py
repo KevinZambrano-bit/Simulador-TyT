@@ -21,6 +21,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils.exceptions import InvalidFileException
 
+from evaluaciones.models import DetallePregunta
+
 from .models import Categoria, CuestionarioPregunta, ImportacionFila, OpcionRespuesta, Pregunta
 from .utils import LETRAS, calcular_hash_pregunta
 from .validaciones import MULTIPLE, VERDADERO_FALSO, validar_enunciado, validar_opciones, validar_puntaje
@@ -28,8 +30,9 @@ from .validaciones import MULTIPLE, VERDADERO_FALSO, validar_enunciado, validar_
 # Columnas de la plantilla, en orden
 ENCABEZADOS = [
     'categoria', 'tipo', 'texto_base', 'pregunta', 'opcion_a', 'opcion_b', 'opcion_c',
-    'opcion_d', 'respuesta_correcta', 'retroalimentacion', 'puntaje',
+    'opcion_d', 'respuesta_correcta', 'retroalimentacion', 'puntaje', 'dificultad',
 ]
+DIFICULTADES = [valor for valor, _ in DetallePregunta.Dificultad.choices]  # BAJA, MEDIA, ALTA
 # Las demás columnas pueden faltar en el archivo (se toman como vacías)
 ENCABEZADOS_OBLIGATORIOS = [
     'categoria', 'tipo', 'pregunta', 'opcion_a', 'opcion_b', 'respuesta_correcta',
@@ -38,7 +41,7 @@ COLUMNA_OPCION = {letra: f'opcion_{letra.lower()}' for letra in LETRAS}
 
 FILA_EJEMPLO = [
     'Razonamiento cuantitativo', 'MULTIPLE', '', '¿Cuánto es el 10 % de 250?',
-    '2,5', '25', '250', '2.500', 'B', 'El 10 % de un número es ese número dividido entre 10.', 1,
+    '2,5', '25', '250', '2.500', 'B', 'El 10 % de un número es ese número dividido entre 10.', 1, 'BAJA',
 ]
 
 PUNTAJE_POR_DEFECTO = Decimal('1.00')
@@ -189,6 +192,12 @@ def _revisar_fila(fila, categorias):
     except ValidationError as excepcion:
         error('puntaje', excepcion)
 
+    # dificultad: opcional; BAJA, MEDIA o ALTA (sin importar mayúsculas)
+    dificultad = fila.get('dificultad', '').upper()
+    datos['dificultad'] = dificultad
+    if dificultad and dificultad not in DIFICULTADES:
+        error('dificultad', f'"{fila["dificultad"]}" no es válida; use BAJA, MEDIA o ALTA, o déjela vacía.')
+
     # respuesta_correcta: una letra A-D cuya opción tenga texto
     respuesta = fila['respuesta_correcta'].upper()
     respuesta_valida = False
@@ -246,6 +255,7 @@ def clasificar_filas(filas):
                 'tipo': fila['tipo'],
                 'enunciado': fila['pregunta'],
                 'respuesta': fila['respuesta_correcta'],
+                'dificultad': fila.get('dificultad', '').upper(),
             },
             'pregunta_id': None,
             'repetida_de': None,
@@ -290,6 +300,7 @@ def clasificar_filas(filas):
                     'opciones': datos['opciones'],
                     'correcta': datos['correcta'],
                     'hash_unico': hash_unico,
+                    'dificultad': datos['dificultad'],
                 }
         resultados.append(resultado)
     return resultados
@@ -362,6 +373,8 @@ def confirmar_importacion(importacion, resultados):
         for letra, texto in zip(LETRAS, datos['opciones']):
             OpcionRespuesta.objects.create(
                 pregunta=pregunta, letra=letra, texto=texto, es_correcta=(letra == datos['correcta']))
+        if datos.get('dificultad'):
+            DetallePregunta.guardar(pregunta, datos['dificultad'])  # tabla propia (detalles_pregunta)
         pregunta_de_fila[fila.fila_excel] = pregunta
         creadas += 1
 
@@ -400,10 +413,44 @@ def confirmar_importacion(importacion, resultados):
     importacion.filas_con_error = sum(1 for f in filas.values() if f.resultado == ImportacionFila.Resultado.ERROR)
     importacion.estado = importacion.Estado.CONFIRMADA
     importacion.save()
-    return {'creadas': creadas, 'relacionadas': relacionadas}
+    # Verificación: cuántas tiene ahora el cuestionario (leído de la base)
+    total = CuestionarioPregunta.objects.filter(cuestionario=cuestionario).count()
+    return {'creadas': creadas, 'relacionadas': relacionadas, 'total_cuestionario': total}
 
 
 # ---------------------------------------------------------- Plantilla
+
+# Hoja "Instrucciones": cada columna, si es obligatoria y sus valores
+COLUMNAS_INSTRUCCIONES = [
+    ['categoria', 'Eje temático (categoría) de la pregunta. Si no existe, se crea al confirmar; si está '
+                  'inactiva, la fila se rechaza.', 'Obligatoria. Texto (máx. 120).'],
+    ['tipo', 'Tipo de pregunta.', 'Obligatoria. MULTIPLE o VERDADERO_FALSO.'],
+    ['texto_base', 'Texto de lectura o contexto que se muestra antes del enunciado.', 'Opcional.'],
+    ['pregunta', 'Enunciado de la pregunta.', 'Obligatoria. No puede quedar vacía.'],
+    ['opcion_a ... opcion_d', 'Texto de cada opción. MULTIPLE: de 2 a 4 opciones seguidas desde la A '
+                              '(no deje huecos). VERDADERO_FALSO: SOLO A y B; C y D deben quedar vacías.',
+     'A y B obligatorias; C y D opcionales.'],
+    ['respuesta_correcta', 'Letra de la ÚNICA opción correcta; esa opción debe tener texto. '
+                           'En VERDADERO_FALSO solo A o B.', 'Obligatoria. A, B, C o D.'],
+    ['retroalimentacion', 'JUSTIFICACIÓN de la respuesta correcta: el estudiante la ve al revisar su intento.',
+     'Opcional (recomendada).'],
+    ['puntaje', 'Puntos de la pregunta. Acepta coma o punto decimal.', 'Número mayor que 0. Vacío = 1.00.'],
+    ['dificultad', 'Nivel de dificultad de la pregunta.', 'Opcional. BAJA, MEDIA o ALTA.'],
+]
+REGLAS_INSTRUCCIONES = [
+    ['Duplicados', 'Una fila igual a otra del mismo archivo (mismo tipo, texto base, enunciado y opciones) se '
+                   'marca DUPLICADA ("Repetida de la fila N"). Si ya existe en el banco, no se crea otra vez: '
+                   'se vincula la existente al cuestionario, salvo que ya esté en él.'],
+    ['Rechazadas', 'Una fila con un dato inválido queda con ERROR y el motivo indica la columna. No se guarda '
+                   'nada hasta que usted confirme la vista previa.'],
+    ['Confirmar', 'Solo las filas VÁLIDAS (y las duplicadas del banco) se vinculan al cuestionario elegido; '
+                  'el mensaje final dice cuántas se vincularon y cuántas tiene ahora.'],
+    ['Formato', 'Fila 1 = encabezados (como en la hoja Preguntas); los datos desde la fila 2. Archivo .xlsx '
+                'de máximo 2 MB. Las columnas pueden ir en otro orden.'],
+]
+INSTRUCCIONES = ([['Columna', 'Qué escribir', 'Obligatoria / valores permitidos']] + COLUMNAS_INSTRUCCIONES
+                 + [[]] + [['Regla', 'Cómo funciona']] + REGLAS_INSTRUCCIONES)
+
 
 def crear_plantilla():
     """Libro de Excel con los encabezados y una fila de ejemplo. Lo usan el
@@ -416,25 +463,18 @@ def crear_plantilla():
     for celda in hoja[1]:
         celda.font = Font(bold=True, color='FFFFFF')
         celda.fill = PatternFill('solid', fgColor='0D6EFD')
-    anchos = [26, 18, 30, 45, 20, 20, 20, 20, 20, 40, 10]
-    for columna, ancho in zip('ABCDEFGHIJK', anchos):
+    anchos = [26, 18, 30, 45, 20, 20, 20, 20, 20, 40, 10, 12]
+    for columna, ancho in zip('ABCDEFGHIJKL', anchos):
         hoja.column_dimensions[columna].width = ancho
     hoja.freeze_panes = 'A2'
 
     ayuda = libro.create_sheet('Instrucciones')
-    for linea in [
-        ['Columna', 'Qué escribir'],
-        ['categoria', 'Nombre de la categoría. Si no existe, se crea al confirmar.'],
-        ['tipo', 'MULTIPLE o VERDADERO_FALSO.'],
-        ['texto_base', 'Texto de lectura (opcional).'],
-        ['pregunta', 'Enunciado (obligatorio).'],
-        ['opcion_a ... opcion_d', 'MULTIPLE: 2 a 4 opciones seguidas desde la A. VERDADERO_FALSO: solo A y B.'],
-        ['respuesta_correcta', 'Letra de la opción correcta: A, B, C o D (solo una).'],
-        ['retroalimentacion', 'Explicación que verá el estudiante (opcional).'],
-        ['puntaje', 'Número mayor que cero. Vacío = 1.00.'],
-    ]:
+    for linea in INSTRUCCIONES:
         ayuda.append(linea)
-    ayuda['A1'].font = ayuda['B1'].font = Font(bold=True)
+    ayuda['A1'].font = ayuda['B1'].font = ayuda['C1'].font = Font(bold=True)
+    for fila in ayuda.iter_rows(min_row=len(COLUMNAS_INSTRUCCIONES) + 3, max_col=1):
+        fila[0].font = Font(bold=True)
     ayuda.column_dimensions['A'].width = 24
-    ayuda.column_dimensions['B'].width = 80
+    ayuda.column_dimensions['B'].width = 70
+    ayuda.column_dimensions['C'].width = 34
     return libro
