@@ -12,6 +12,7 @@ nube con PyMySQL y TLS verificado. No necesita el cliente mysql/mariadb.
   la sentencia (sin datos sensibles).
 """
 import argparse
+import ssl
 import sys
 import time
 from pathlib import Path
@@ -74,8 +75,12 @@ def main():
     print(f'Servidor: {variables["DB_HOST"]}:{variables["DB_PORT"]}  usuario: {variables["DB_USER"]}  base: {base}')
 
     with pymysql.connect(**conexion_base) as conexion, conexion.cursor() as cursor:
-        cursor.execute("SHOW SESSION STATUS LIKE 'Ssl_cipher'")
-        print(f'TLS: {cursor.fetchone()[1] or "NO"}')
+        # El socket del cliente dice si va cifrado (detrás de un proxy, como SkySQL
+        # serverless, el Ssl_cipher del servidor sale vacío aunque haya TLS).
+        socket = conexion._sock
+        if not isinstance(socket, ssl.SSLSocket):
+            sys.exit('La conexión NO va cifrada: no se carga nada.')
+        print(f'TLS: {socket.version()}, {socket.cipher()[0]} (certificado y host verificados)')
         try:
             cursor.execute(f'CREATE DATABASE IF NOT EXISTS `{base}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
             print(f'Base `{base}` lista (creada si no existía).')

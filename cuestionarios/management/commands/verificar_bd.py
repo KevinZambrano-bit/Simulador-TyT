@@ -29,6 +29,21 @@ TABLAS = [Categoria, Pregunta, OpcionRespuesta, Cuestionario, CuestionarioPregun
 class Command(BaseCommand):
     help = 'Verifica la conexión con la base de datos (versión, TLS y filas de las tablas principales).'
 
+    @staticmethod
+    def tls_del_socket(conexion):
+        """'TLSv1.3, TLS_AES_256_GCM_SHA384, certificado verificado (emisor)' o ''."""
+        import ssl
+        socket = getattr(conexion, '_sock', None)
+        if not isinstance(socket, ssl.SSLSocket):
+            return ''
+        texto = f'{socket.version()}, {socket.cipher()[0]}'
+        if socket.context.verify_mode == ssl.CERT_REQUIRED:
+            emisor = dict(par[0] for par in (socket.getpeercert() or {}).get('issuer', ()))
+            texto += f', certificado verificado ({emisor.get("organizationName", "CA")})'
+            if socket.context.check_hostname:
+                texto += ' y host verificado'
+        return texto
+
     def handle(self, *args, **opciones):
         ajustes = connection.settings_dict
         escribir = self.stdout.write
@@ -37,7 +52,7 @@ class Command(BaseCommand):
                 cursor.execute('SELECT 1')
                 uno = cursor.fetchone()[0]
                 es_mysql = connection.vendor == 'mysql'
-                version = zona = cifrado = None
+                version = zona = cifrado = cliente_tls = None
                 if es_mysql:
                     cursor.execute('SELECT VERSION()')
                     version = cursor.fetchone()[0]
@@ -46,6 +61,7 @@ class Command(BaseCommand):
                     cifrado = fila[1] if fila else ''
                     cursor.execute('SELECT @@session.time_zone')
                     zona = cursor.fetchone()[0]
+                    cliente_tls = self.tls_del_socket(connection.connection)
                 else:
                     version = f'{connection.vendor} {connection.Database.sqlite_version}' \
                         if connection.vendor == 'sqlite' else connection.vendor
@@ -58,10 +74,13 @@ class Command(BaseCommand):
         escribir(f'  Servidor            {ajustes.get("HOST") or "(local)"}:{ajustes.get("PORT") or "-"}')
         escribir(f'  Base / usuario      {ajustes.get("NAME")} / {ajustes.get("USER") or "-"}')
         if es_mysql:
-            if cifrado:
-                escribir(self.style.SUCCESS(f'  TLS                 sí ({cifrado})'))
+            # Dos miradas: el socket de Django (cliente) y lo que ve MariaDB. Detrás de un
+            # proxy (SkySQL serverless) el TLS termina en el proxy y Ssl_cipher sale vacío.
+            if cliente_tls:
+                escribir(self.style.SUCCESS(f'  TLS (cliente)       sí: {cliente_tls}'))
             else:
-                escribir(self.style.WARNING('  TLS                 no (la conexión no va cifrada; en la nube use DB_SSL=true)'))
+                escribir(self.style.WARNING('  TLS (cliente)       no (la conexión no va cifrada; en la nube use DB_SSL=true)'))
+            escribir(f'  Ssl_cipher (server) {cifrado or "vacío (TLS terminado en el proxy o sin TLS)"}')
             escribir(f'  Zona horaria        {zona}')
         else:
             escribir('  TLS                 no aplica (no es MySQL/MariaDB)')
