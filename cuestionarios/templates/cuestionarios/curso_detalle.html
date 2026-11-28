@@ -52,9 +52,9 @@
       {% csrf_token %}
       {% for error in form.estudiantes.errors %}<p class="error-campo mb-2">{{ error }}</p>{% endfor %}
       {% if form.estudiantes.field.queryset.exists %}
-        <div class="max-h-80 space-y-1 overflow-y-auto rounded-md border border-slate-200 p-2">
+        <div class="lista-casillas !max-h-80" role="group" aria-label="Estudiantes">
           {% for opcion in form.estudiantes %}
-            <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-slate-50">{{ opcion.tag }} {{ opcion.choice_label }}</label>
+            <label class="opcion-casilla" for="{{ opcion.id_for_label }}">{{ opcion.tag }}<span>{{ opcion.choice_label }}</span></label>
           {% endfor %}
         </div>
         <p class="ayuda-campo">Solo cuentas activas con rol Estudiante. Si ya están en otro curso de este período, se rechazan.</p>

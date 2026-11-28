@@ -9,6 +9,7 @@ Las tablas de prueba las crea config/test_runner.py (los modelos son
 managed = False). Cada prueba corre dentro de una transacción que se deshace
 al final, así que no deja datos.
 """
+import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO, StringIO
@@ -3692,3 +3693,32 @@ class ConfiguracionProduccionTests(SimpleTestCase):
         self.assertTrue(datos['DEBUG'])
         self.assertIsNone(datos['SSL'])
         self.assertFalse(datos['JWT_SEC'])
+
+
+class CasillasCursosTests(PantallasTestCase):
+    """Las listas de casillas (cursos del cuestionario, estudiantes por matricular)
+    no reciben la clase .campo (block + w-full), que estiraba cada casilla."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.periodo = PeriodoAcademico.objects.create(anio=2026, nombre='2026-2', fecha_inicio=date(2026, 8, 3),
+                                                      fecha_fin=date(2026, 12, 11))
+        cls.sexto_a = Curso.objects.create(periodo=cls.periodo, nombre='Sexto A')
+
+    def test_cursos_del_cuestionario_casilla_pequena_y_nombre_completo(self):
+        self.como(self.admin)
+        respuesta = self.client.get(reverse('cuestionarios:cuestionario_crear'))
+        html = respuesta.content.decode()
+        casilla = re.search(r'<input type="checkbox" name="config-cursos"[^>]*>', html).group(0)
+        self.assertIn('class="casilla"', casilla)
+        self.assertNotIn('campo', casilla)
+        self.assertInHTML('<span>Sexto A (2026-2)</span>', html)
+        self.assertIn('class="lista-casillas"', html)
+
+    def test_matricular_estudiantes_casilla_pequena(self):
+        self.como(self.admin)
+        html = self.client.get(reverse('cuestionarios:curso_detalle', args=[self.sexto_a.pk])).content.decode()
+        casilla = re.search(r'<input type="checkbox" name="estudiantes"[^>]*>', html).group(0)
+        self.assertIn('class="casilla"', casilla)
+        self.assertNotIn('campo', casilla)

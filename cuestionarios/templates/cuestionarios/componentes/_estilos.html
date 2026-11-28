@@ -20,6 +20,13 @@
     .etiqueta { @apply mb-1 block text-sm font-medium text-slate-700; }
     .campo { @apply block w-full rounded-md border-slate-300 text-sm text-slate-800 shadow-sm placeholder:text-slate-400 focus:border-petroleo focus:ring-petroleo disabled:bg-slate-100 disabled:text-slate-500; }
     .casilla { @apply h-4 w-4 rounded border-slate-300 text-petroleo focus:ring-petroleo; }
+    /* Respaldo: una casilla nunca toma el ancho completo aunque reciba la clase .campo */
+    input[type="checkbox"].campo, input[type="radio"].campo { @apply inline-block h-4 w-4 shrink-0 p-0; }
+    /* Lista vertical de casillas (cursos, estudiantes): una fila por opción, con scroll vertical */
+    .lista-casillas { @apply max-h-56 divide-y divide-slate-100 overflow-y-auto overflow-x-hidden rounded-md border border-slate-200; }
+    .opcion-casilla { @apply flex cursor-pointer items-center gap-3 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50; }
+    .opcion-casilla input { @apply shrink-0; }
+    .opcion-casilla span { @apply min-w-0 break-words; }
     .campo-archivo { @apply block w-full rounded-md border border-slate-300 text-sm text-slate-600 file:mr-3 file:border-0 file:bg-petroleo-suave file:px-3 file:py-2 file:text-sm file:font-semibold file:text-petroleo hover:file:bg-slate-200; }
     .ayuda-campo { @apply mt-1 text-xs text-slate-500; }
     .error-campo { @apply mt-1 flex items-center gap-1 text-xs font-medium text-red-600; }

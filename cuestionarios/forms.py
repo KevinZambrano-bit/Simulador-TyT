@@ -32,7 +32,9 @@ class EstiloMixin:
 def aplicar_estilo(widget):
     if isinstance(widget, forms.HiddenInput):
         return
-    if isinstance(widget, forms.CheckboxInput):
+    # Casillas (sueltas o en lista, como CheckboxSelectMultiple): 16 px, nunca 'campo',
+    # que es block + w-full y estiraría cada casilla al ancho de la fila.
+    if isinstance(widget, (forms.CheckboxInput, forms.CheckboxSelectMultiple, forms.RadioSelect)):
         clase = 'casilla'
     elif isinstance(widget, forms.FileInput):
         clase = 'campo-archivo'

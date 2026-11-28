@@ -86,8 +86,8 @@
       <div class="mt-4">
         <p class="etiqueta">{{ form_config.cursos.label }}</p>
         {% if form_config.cursos.field.queryset.exists %}
-          <div class="grid max-h-48 gap-1 overflow-y-auto rounded-md border border-slate-200 p-2 sm:grid-cols-2">
-            {% for opcion in form_config.cursos %}<label class="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50">{{ opcion.tag }} {{ opcion.choice_label }}</label>{% endfor %}
+          <div class="lista-casillas" role="group" aria-label="{{ form_config.cursos.label }}">
+            {% for opcion in form_config.cursos %}<label class="opcion-casilla" for="{{ opcion.id_for_label }}">{{ opcion.tag }}<span>{{ opcion.choice_label }}</span></label>{% endfor %}
           </div>
         {% else %}
           <p class="text-sm text-slate-500">No hay cursos activos (se crean en Períodos y cursos).</p>
